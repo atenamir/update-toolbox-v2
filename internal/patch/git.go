@@ -11,33 +11,83 @@ type ChangedFile struct {
 	Status string
 }
 
-func GetChangedFiles(repoPath, fromTag, toTag string) ([]ChangedFile, error) {
-	//================= Run Git inside the specified repository ==================
-	cmd := exec.Command(
-		"git",
+// runGit executes Git without invoking a shell.
+func executeGitCommand(repoPath string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = repoPath
+
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"git %s failed: %w: %s",
+			args[0],
+			err,
+			strings.TrimSpace(string(output)),
+		)
+	}
+
+	return output, nil
+}
+
+// ResolveTag resolves a tag to an immutable commit hash.
+func ResolveTag(repoPath, tag string) (string, error) {
+	if tag == "" || strings.HasPrefix(tag, "-") {
+		return "", fmt.Errorf("invalid git tag %q", tag)
+	}
+
+	output, err := executeGitCommand(
+		repoPath,
+		"rev-parse",
+		"--verify",
+		"--end-of-options",
+		"refs/tags/"+tag+"^{commit}",
+	)
+	if err != nil {
+		return "", fmt.Errorf("resolve tag %q: %w", tag, err)
+	}
+
+	return strings.TrimSpace(string(output)), nil
+}
+
+// GetChangedFiles returns changes between two Git tags.
+func GetChangedFiles(
+	repoPath, fromTag, toTag string,
+) ([]ChangedFile, error) {
+
+	fromCommit, err := ResolveTag(repoPath, fromTag)
+	if err != nil {
+		return nil, err
+	}
+
+	toCommit, err := ResolveTag(repoPath, toTag)
+	if err != nil {
+		return nil, err
+	}
+
+	output, err := executeGitCommand(
+		repoPath,
 		"diff",
 		"--name-status",
 		"-z",
 		"--no-renames",
-		fromTag,
-		toTag,
+		fromCommit,
+		toCommit,
 		"--",
 	)
-
-	cmd.Dir = repoPath
-
-	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git diff failed: %w", err)
+		return nil, fmt.Errorf("get changed files: %w", err)
 	}
 
-	// ================= With -z, Git separates fields using NUL bytes ======================
 	if len(output) == 0 {
 		return []ChangedFile{}, nil
 	}
 
+	if output[len(output)-1] != 0 {
+		return nil, fmt.Errorf("invalid git diff output: missing NUL terminator")
+	}
+
 	fields := strings.Split(
-		strings.TrimSuffix(string(output), "\x00"),
+		string(output[:len(output)-1]),
 		"\x00",
 	)
 
@@ -49,32 +99,50 @@ func GetChangedFiles(repoPath, fromTag, toTag string) ([]ChangedFile, error) {
 
 	for i := 0; i < len(fields); i += 2 {
 		status := fields[i]
-		path := fields[i+1]
+		filePath := fields[i+1]
+
+		if filePath == "" || !validPatchPath(filePath) {
+			return nil, fmt.Errorf("unsafe git file path %q", filePath)
+		}
 
 		switch status {
-		case "A", "M", "D", "T":
+		case "A", "M", "D":
 			changedFiles = append(changedFiles, ChangedFile{
-				Path:   path,
+				Path:   filePath,
 				Status: status,
 			})
+
 		default:
-			return nil, fmt.Errorf("unsupported git status %q", status)
+			return nil, fmt.Errorf(
+				"unsupported git file status %q for %q",
+				status,
+				filePath,
+			)
 		}
 	}
 
 	return changedFiles, nil
 }
 
-func GetFileAtTag(repoPath string, tag string, filePath string) ([]byte, error) {
-	cmd := exec.Command(
-		"git",
+// GetFileAtTag reads a file from a Git tag without checkout.
+func GetFileAtTag(
+	repoPath, tag, filePath string,
+) ([]byte, error) {
+
+	if !validPatchPath(filePath) {
+		return nil, fmt.Errorf("unsafe file path %q", filePath)
+	}
+
+	commit, err := ResolveTag(repoPath, tag)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := executeGitCommand(
+		repoPath,
 		"show",
-		tag+":"+filePath,
+		commit+":"+filePath,
 	)
-
-	cmd.Dir = repoPath
-
-	data, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"read file %q at tag %q: %w",
