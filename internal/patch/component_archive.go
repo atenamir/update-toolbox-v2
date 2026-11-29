@@ -1,0 +1,468 @@
+package patch
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const (
+	maxComponentFileSize  int64 = 8 << 30
+	maxComponentTotalSize int64 = 32 << 30
+	maxComponentFiles           = 100000
+)
+
+type componentBlob struct {
+	objectID string
+	size     int64
+	mode     int64
+}
+
+// BuildComponentArchive builds and verifies a component
+// patch archive using pinned Git commits.
+func BuildComponentArchive(
+	plan ComponentRepositoryPlan,
+	outputPath string,
+) error {
+	if strings.TrimSpace(outputPath) == "" {
+		return fmt.Errorf("output path is required")
+	}
+
+	if plan.FromCommit == plan.ToCommit {
+		return fmt.Errorf("source and target commits are identical")
+	}
+
+	if strings.TrimSpace(plan.FromTag) == "" ||
+		strings.TrimSpace(plan.ToTag) == "" {
+		return fmt.Errorf("component versions are required")
+	}
+
+	changes, err := GetComponentChanges(plan)
+	if err != nil {
+		return fmt.Errorf("read component changes: %w", err)
+	}
+
+	if len(changes) > maxComponentFiles {
+		return fmt.Errorf("too many component files")
+	}
+
+	manifest := PatchManifest{
+		FromVersion: plan.FromTag,
+		ToVersion:   plan.ToTag,
+		Files:       make([]PatchFile, 0, len(changes)),
+	}
+
+	blobs := make(map[string]componentBlob)
+	var totalSize int64
+
+	for _, change := range changes {
+		manifest.Files = append(
+			manifest.Files,
+			PatchFile{
+				Path:   change.Path,
+				Status: change.Status,
+				SHA256: change.SHA256,
+			},
+		)
+
+		if change.Status == "M" || change.Status == "D" {
+			if _, err := inspectComponentBlob(
+				plan.RepoPath,
+				plan.FromCommit,
+				change.Path,
+			); err != nil {
+				return fmt.Errorf(
+					"source file %q: %w",
+					change.Path,
+					err,
+				)
+			}
+		}
+
+		if change.Status == "D" {
+			continue
+		}
+
+		blob, err := inspectComponentBlob(
+			plan.RepoPath,
+			plan.ToCommit,
+			change.Path,
+		)
+		if err != nil {
+			return fmt.Errorf(
+				"target file %q: %w",
+				change.Path,
+				err,
+			)
+		}
+
+		if blob.size > maxComponentFileSize ||
+			totalSize > maxComponentTotalSize-blob.size {
+			return fmt.Errorf("component archive exceeds size limit")
+		}
+
+		totalSize += blob.size
+		blobs[change.Path] = blob
+	}
+
+	if err := ValidatePatchManifest(manifest); err != nil {
+		return fmt.Errorf("invalid component manifest: %w", err)
+	}
+
+	dir := filepath.Dir(outputPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create output directory: %w", err)
+	}
+
+	tmp, err := os.CreateTemp(dir, ".component-*.tar.gz")
+	if err != nil {
+		return fmt.Errorf("create temporary archive: %w", err)
+	}
+
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	if err := writeComponentArchive(
+		tmp,
+		plan.RepoPath,
+		manifest,
+		blobs,
+	); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write component archive: %w", err)
+	}
+
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync component archive: %w", err)
+	}
+
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close component archive: %w", err)
+	}
+
+	if err := VerifyPatchArchive(tmpPath); err != nil {
+		return fmt.Errorf("verify component archive: %w", err)
+	}
+
+	// Publish only when the destination does not exist.
+	if err := os.Link(tmpPath, outputPath); err != nil {
+		return fmt.Errorf(
+			"publish component archive: %w",
+			err,
+		)
+	}
+
+	return nil
+}
+
+func writeComponentArchive(
+	output *os.File,
+	repoPath string,
+	manifest PatchManifest,
+	blobs map[string]componentBlob,
+) error {
+	gz := gzip.NewWriter(output)
+	tw := tar.NewWriter(gz)
+
+	manifestData, err := json.MarshalIndent(
+		manifest,
+		"",
+		"  ",
+	)
+	if err != nil {
+		return err
+	}
+
+	if err := tw.WriteHeader(&tar.Header{
+		Name: "manifest.json",
+		Mode: 0644,
+		Size: int64(len(manifestData)),
+	}); err != nil {
+		return err
+	}
+
+	if _, err := tw.Write(manifestData); err != nil {
+		return err
+	}
+
+	for _, file := range manifest.Files {
+		if file.Status == "D" {
+			continue
+		}
+
+		blob := blobs[file.Path]
+
+		if err := tw.WriteHeader(&tar.Header{
+			Name: "files/" + file.Path,
+			Mode: blob.mode,
+			Size: blob.size,
+		}); err != nil {
+			return err
+		}
+
+		hash, err := writeGitBlob(
+			tw,
+			repoPath,
+			blob,
+		)
+		if err != nil {
+			return fmt.Errorf(
+				"archive file %q: %w",
+				file.Path,
+				err,
+			)
+		}
+
+		if hash != file.SHA256 {
+			return fmt.Errorf(
+				"Git blob hash mismatch for %q",
+				file.Path,
+			)
+		}
+	}
+
+	if err := tw.Close(); err != nil {
+		return fmt.Errorf("close tar writer: %w", err)
+	}
+
+	if err := gz.Close(); err != nil {
+		return fmt.Errorf("close gzip writer: %w", err)
+	}
+
+	return nil
+}
+
+// inspectComponentBlob rejects Git symlinks,
+// submodules, and unsupported entry modes.
+func inspectComponentBlob(
+	repoPath, commit, path string,
+) (componentBlob, error) {
+	if !validPatchPath(path) {
+		return componentBlob{}, fmt.Errorf(
+			"unsafe path %q",
+			path,
+		)
+	}
+
+	cmd := exec.Command(
+		"git",
+		"ls-tree",
+		"-z",
+		commit,
+		"--",
+		":(literal)"+path,
+	)
+	cmd.Dir = repoPath
+
+	output, err := cmd.Output()
+	if err != nil {
+		return componentBlob{}, fmt.Errorf(
+			"git ls-tree: %w",
+			err,
+		)
+	}
+
+	if len(output) == 0 {
+		return componentBlob{}, fmt.Errorf(
+			"Git entry not found: %q",
+			path,
+		)
+	}
+
+	entries := strings.Split(
+		strings.TrimSuffix(string(output), "\x00"),
+		"\x00",
+	)
+
+	if len(entries) != 1 {
+		return componentBlob{}, fmt.Errorf(
+			"ambiguous Git entry for %q",
+			path,
+		)
+	}
+
+	fields := strings.SplitN(entries[0], "\t", 2)
+	if len(fields) != 2 || fields[1] != path {
+		return componentBlob{}, fmt.Errorf(
+			"unexpected Git path for %q",
+			path,
+		)
+	}
+
+	meta := strings.Fields(fields[0])
+	if len(meta) != 3 || meta[1] != "blob" {
+		return componentBlob{}, fmt.Errorf(
+			"entry is not a Git blob: %q",
+			path,
+		)
+	}
+
+	var mode int64
+
+	switch meta[0] {
+	case "100644":
+		mode = 0644
+
+	case "100755":
+		mode = 0755
+
+	default:
+		return componentBlob{}, fmt.Errorf(
+			"unsupported Git mode %s for %q",
+			meta[0],
+			path,
+		)
+	}
+
+	sizeCmd := exec.Command(
+		"git",
+		"cat-file",
+		"-s",
+		meta[2],
+	)
+	sizeCmd.Dir = repoPath
+
+	sizeOutput, err := sizeCmd.Output()
+	if err != nil {
+		return componentBlob{}, fmt.Errorf(
+			"read Git blob size: %w",
+			err,
+		)
+	}
+
+	size, err := strconv.ParseInt(
+		strings.TrimSpace(string(sizeOutput)),
+		10,
+		64,
+	)
+
+	if err != nil || size < 0 {
+		return componentBlob{}, fmt.Errorf(
+			"invalid Git blob size for %q",
+			path,
+		)
+	}
+
+	return componentBlob{
+		objectID: meta[2],
+		size:     size,
+		mode:     mode,
+	}, nil
+}
+
+// writeGitBlob streams one Git blob into the archive.
+// A failed or incomplete read terminates the Git process.
+func writeGitBlob(
+	target io.Writer,
+	repoPath string,
+	blob componentBlob,
+) (string, error) {
+	cmd := exec.Command(
+		"git",
+		"cat-file",
+		"blob",
+		blob.objectID,
+	)
+	cmd.Dir = repoPath
+
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	source, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", fmt.Errorf(
+			"open Git blob stream: %w",
+			err,
+		)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf(
+			"start Git blob reader: %w",
+			err,
+		)
+	}
+
+	hasher := sha256.New()
+	writer := io.MultiWriter(target, hasher)
+
+	written, copyErr := io.CopyN(
+		writer,
+		source,
+		blob.size,
+	)
+
+	var extra [1]byte
+	var extraCount int
+	var extraErr error
+
+	if copyErr == nil {
+		extraCount, extraErr = source.Read(extra[:])
+	}
+
+	// Stop the child process if reading or writing failed.
+	// This must happen before Wait().
+	if copyErr != nil ||
+		extraCount != 0 ||
+		(extraErr != nil && extraErr != io.EOF) {
+
+		_ = source.Close()
+
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+	}
+
+	waitErr := cmd.Wait()
+
+	if copyErr != nil {
+		return "", fmt.Errorf(
+			"copy Git blob: %w",
+			copyErr,
+		)
+	}
+
+	if written != blob.size {
+		return "", fmt.Errorf(
+			"Git blob size mismatch: expected %d, got %d",
+			blob.size,
+			written,
+		)
+	}
+
+	if extraCount != 0 {
+		return "", fmt.Errorf(
+			"Git blob contains unexpected extra data",
+		)
+	}
+
+	if extraErr != nil && extraErr != io.EOF {
+		return "", fmt.Errorf(
+			"read Git blob trailer: %w",
+			extraErr,
+		)
+	}
+
+	if waitErr != nil {
+		return "", fmt.Errorf(
+			"Git blob reader failed: %s: %w",
+			strings.TrimSpace(stderr.String()),
+			waitErr,
+		)
+	}
+
+	return hex.EncodeToString(
+		hasher.Sum(nil),
+	), nil
+}
