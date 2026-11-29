@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -12,14 +13,24 @@ import (
 	"strings"
 )
 
-// VerifyPatchArchive checks the archive and returns any verification error.
+const (
+	maxManifestSize int64 = 1 << 20
+	maxArchiveSize  int64 = 32 << 30
+	maxArchiveFiles       = 100000
+)
+
+// =============== VerifyPatchArchive verifies a patch without returning its manifest ==============
 func VerifyPatchArchive(archivePath string) error {
 	_, err := ReadVerifiedPatchManifest(archivePath)
 	return err
 }
 
-// ReadVerifiedPatchManifest checks the archive and returns its manifest.
-func ReadVerifiedPatchManifest(archivePath string) (PatchManifest, error) {
+// =============== ReadVerifiedPatchManifest checks the archive and returns ====================
+// ================= the manifest only after successful verification ======================
+func ReadVerifiedPatchManifest(
+	archivePath string,
+) (PatchManifest, error) {
+
 	file, err := os.Open(archivePath)
 	if err != nil {
 		return PatchManifest{}, fmt.Errorf("open patch: %w", err)
@@ -36,129 +47,210 @@ func ReadVerifiedPatchManifest(archivePath string) (PatchManifest, error) {
 
 	var manifest PatchManifest
 	manifestFound := false
-	archiveFiles := make(map[string]bool)
+
 	archiveHashes := make(map[string]string)
+	var totalSize int64
+	entryCount := 0
 
 	for {
 		header, err := tr.Next()
+
 		if err == io.EOF {
 			break
 		}
+
 		if err != nil {
-			return PatchManifest{}, fmt.Errorf("read archive: %w", err)
+			return PatchManifest{}, fmt.Errorf(
+				"read archive: %w", err,
+			)
 		}
 
-		if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA {
-			return PatchManifest{}, fmt.Errorf("unsupported archive entry: %s", header.Name)
+		entryCount++
+		if entryCount > maxArchiveFiles {
+			return PatchManifest{}, fmt.Errorf(
+				"too many archive entries",
+			)
 		}
+
+		if header.Typeflag != tar.TypeReg &&
+			header.Typeflag != tar.TypeRegA {
+			return PatchManifest{}, fmt.Errorf(
+				"unsupported archive entry: %q",
+				header.Name,
+			)
+		}
+
+		if header.Size < 0 ||
+			header.Size > maxArchiveSize-totalSize {
+			return PatchManifest{}, fmt.Errorf(
+				"archive size limit exceeded",
+			)
+		}
+
+		totalSize += header.Size
 
 		if header.Name == "manifest.json" {
 			if manifestFound {
-				return PatchManifest{}, fmt.Errorf("duplicate manifest.json")
+				return PatchManifest{}, fmt.Errorf(
+					"duplicate manifest.json",
+				)
 			}
+
 			manifestFound = true
 
-			const maxManifestSize = 1 << 20 // 1 MiB
 			if header.Size > maxManifestSize {
-				return PatchManifest{}, fmt.Errorf("manifest is too large")
+				return PatchManifest{}, fmt.Errorf(
+					"manifest is too large",
+				)
 			}
 
-			data, err := io.ReadAll(io.LimitReader(tr, maxManifestSize+1))
+			data, err := io.ReadAll(
+				io.LimitReader(tr, maxManifestSize+1),
+			)
 			if err != nil {
-				return PatchManifest{}, fmt.Errorf("read manifest: %w", err)
+				return PatchManifest{}, fmt.Errorf(
+					"read manifest: %w", err,
+				)
 			}
-			if len(data) > maxManifestSize {
-				return PatchManifest{}, fmt.Errorf("manifest is too large")
+
+			if int64(len(data)) != header.Size {
+				return PatchManifest{}, fmt.Errorf(
+					"incomplete manifest",
+				)
 			}
 
 			if err := json.Unmarshal(data, &manifest); err != nil {
-				return PatchManifest{}, fmt.Errorf("decode manifest: %w", err)
+				return PatchManifest{}, fmt.Errorf(
+					"decode manifest: %w", err,
+				)
 			}
+
 			continue
 		}
 
 		if !strings.HasPrefix(header.Name, "files/") {
-			return PatchManifest{}, fmt.Errorf("unexpected archive entry: %s", header.Name)
+			return PatchManifest{}, fmt.Errorf(
+				"unexpected archive entry: %q",
+				header.Name,
+			)
 		}
 
-		relativePath := strings.TrimPrefix(header.Name, "files/")
+		relativePath := strings.TrimPrefix(
+			header.Name,
+			"files/",
+		)
+
 		if !validPatchPath(relativePath) {
-			return PatchManifest{}, fmt.Errorf("unsafe path: %s", header.Name)
+			return PatchManifest{}, fmt.Errorf(
+				"unsafe archive path %q",
+				header.Name,
+			)
 		}
 
-		if archiveFiles[relativePath] {
-			return PatchManifest{}, fmt.Errorf("duplicate file: %s", relativePath)
+		if _, exists := archiveHashes[relativePath]; exists {
+			return PatchManifest{}, fmt.Errorf(
+				"duplicate archive file %q",
+				relativePath,
+			)
 		}
-		archiveFiles[relativePath] = true
 
 		hasher := sha256.New()
-		if _, err := io.Copy(hasher, tr); err != nil {
-			return PatchManifest{}, fmt.Errorf("read file %s: %w", relativePath, err)
+
+		if _, err := io.CopyN(
+			hasher,
+			tr,
+			header.Size,
+		); err != nil {
+			return PatchManifest{}, fmt.Errorf(
+				"read archive file %q: %w",
+				relativePath,
+				err,
+			)
 		}
 
-		archiveHashes[relativePath] = hex.EncodeToString(hasher.Sum(nil))
+		archiveHashes[relativePath] = hex.EncodeToString(
+			hasher.Sum(nil),
+		)
+	}
+
+	//================ Consume remaining gzip data to check its trailer and CRC ======================
+	if _, err := io.Copy(io.Discard, gz); err != nil {
+		return PatchManifest{}, fmt.Errorf(
+			"invalid gzip data: %w",
+			err,
+		)
 	}
 
 	if !manifestFound {
-		return PatchManifest{}, fmt.Errorf("manifest.json not found")
+		return PatchManifest{}, fmt.Errorf(
+			"manifest.json not found",
+		)
 	}
 
-	if manifest.FromVersion == "" || manifest.ToVersion == "" {
-		return PatchManifest{}, fmt.Errorf("patch versions are required")
+	//================ Reuse the same validation rules as archive creation ================
+	if err := ValidatePatchManifest(manifest); err != nil {
+		return PatchManifest{}, fmt.Errorf(
+			"invalid patch manifest: %w",
+			err,
+		)
 	}
 
-	seenPaths := make(map[string]bool)
+	seenPaths := make(map[string]bool, len(manifest.Files))
 
 	for _, changed := range manifest.Files {
-		if !validPatchPath(changed.Path) {
-			return PatchManifest{}, fmt.Errorf("unsafe manifest path: %s", changed.Path)
-		}
-
-		if seenPaths[changed.Path] {
-			return PatchManifest{}, fmt.Errorf("duplicate manifest path: %s", changed.Path)
-		}
 		seenPaths[changed.Path] = true
 
 		switch changed.Status {
 		case "A", "M":
-			if !archiveFiles[changed.Path] {
-				return PatchManifest{}, fmt.Errorf("missing file: %s", changed.Path)
+			actualHash, exists := archiveHashes[changed.Path]
+			if !exists {
+				return PatchManifest{}, fmt.Errorf(
+					"missing archive file %q",
+					changed.Path,
+				)
 			}
 
-			if len(changed.SHA256) != hex.EncodedLen(sha256.Size) {
-				return PatchManifest{}, fmt.Errorf("invalid SHA256 for %s", changed.Path)
-			}
-
-			expectedHash, err := hex.DecodeString(changed.SHA256)
+			expected, err := hex.DecodeString(changed.SHA256)
 			if err != nil {
-				return PatchManifest{}, fmt.Errorf("invalid SHA256 for %s", changed.Path)
+				return PatchManifest{}, fmt.Errorf(
+					"invalid expected hash for %q: %w",
+					changed.Path,
+					err,
+				)
 			}
 
-			actualHash, err := hex.DecodeString(archiveHashes[changed.Path])
+			actual, err := hex.DecodeString(actualHash)
 			if err != nil {
-				return PatchManifest{}, fmt.Errorf("invalid calculated SHA256 for %s", changed.Path)
+				return PatchManifest{}, fmt.Errorf(
+					"invalid calculated hash for %q: %w",
+					changed.Path,
+					err,
+				)
 			}
 
-			if !equalSHA256(expectedHash, actualHash) {
-				return PatchManifest{}, fmt.Errorf("SHA256 mismatch for %s", changed.Path)
+			if !equalSHA256(expected, actual) {
+				return PatchManifest{}, fmt.Errorf(
+					"SHA256 mismatch for %q",
+					changed.Path,
+				)
 			}
 
 		case "D":
-			if archiveFiles[changed.Path] {
-				return PatchManifest{}, fmt.Errorf("deleted file must not be archived: %s", changed.Path)
+			if _, exists := archiveHashes[changed.Path]; exists {
+				return PatchManifest{}, fmt.Errorf(
+					"deleted file is archived: %q",
+					changed.Path,
+				)
 			}
-			if changed.SHA256 != "" {
-				return PatchManifest{}, fmt.Errorf("deleted file must not have SHA256: %s", changed.Path)
-			}
-
-		default:
-			return PatchManifest{}, fmt.Errorf("unsupported status %q", changed.Status)
 		}
 	}
 
-	for filePath := range archiveFiles {
+	for filePath := range archiveHashes {
 		if !seenPaths[filePath] {
-			return PatchManifest{}, fmt.Errorf("unexpected file: %s", filePath)
+			return PatchManifest{}, fmt.Errorf(
+				"unexpected archive file %q",
+				filePath,
+			)
 		}
 	}
 
@@ -170,9 +262,5 @@ func equalSHA256(a, b []byte) bool {
 		return false
 	}
 
-	var difference byte
-	for i := range a {
-		difference |= a[i] ^ b[i]
-	}
-	return difference == 0
+	return subtle.ConstantTimeCompare(a, b) == 1
 }

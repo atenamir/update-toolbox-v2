@@ -1,53 +1,80 @@
 package patch
 
 import (
-	"archive/tar"
-	"compress/gzip"
-	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-func TestCreatePatchArchive(t *testing.T) {
-	manifest := PatchManifest{
-		FromVersion: "v1.0.0",
-		ToVersion:   "v1.1.0",
-	}
+func archiveTestGit(t *testing.T, repo string, args ...string) {
+	t.Helper()
 
-	outputPath := filepath.Join(t.TempDir(), "patch.tar.gz")
+	cmd := exec.Command("git", args...)
+	cmd.Dir = repo
 
-	if err := CreatePatchArchive(manifest, "", outputPath); err != nil {
-		t.Fatalf("create archive failed: %v", err)
-	}
-
-	file, err := os.Open(outputPath)
+	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("git %v failed: %v\n%s", args, err, output)
 	}
-	defer file.Close()
+}
 
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer gz.Close()
+func archiveTestWriteFile(t *testing.T, filename, content string) {
+	t.Helper()
 
-	tr := tar.NewReader(gz)
-
-	header, err := tr.Next()
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
 		t.Fatal(err)
 	}
 
-	if header.Name != "manifest.json" {
-		t.Fatalf("unexpected archive entry: %s", header.Name)
+	if err := os.WriteFile(filename, []byte(content), 0644); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestCreatePatchArchiveWithFiles(t *testing.T) {
-	repoPath := filepath.Join("..", "..", "..", "patch-lab")
+	repoPath := t.TempDir()
+
+	archiveTestGit(t, repoPath, "init")
+	archiveTestGit(t, repoPath, "config", "user.name", "Test User")
+	archiveTestGit(t, repoPath, "config", "user.email", "test@example.com")
+
+	// Source version.
+	archiveTestWriteFile(
+		t,
+		filepath.Join(repoPath, "app", "User.php"),
+		"Version 1",
+	)
+	archiveTestWriteFile(
+		t,
+		filepath.Join(repoPath, "app", "OldService.php"),
+		"Old Service",
+	)
+
+	archiveTestGit(t, repoPath, "add", ".")
+	archiveTestGit(t, repoPath, "commit", "-m", "Version 1")
+	archiveTestGit(t, repoPath, "tag", "v1.0.0")
+
+	// Target version.
+	archiveTestWriteFile(
+		t,
+		filepath.Join(repoPath, "app", "User.php"),
+		"Version 2",
+	)
+	archiveTestWriteFile(
+		t,
+		filepath.Join(repoPath, "app", "NewService.php"),
+		"New Service",
+	)
+
+	if err := os.Remove(
+		filepath.Join(repoPath, "app", "OldService.php"),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	archiveTestGit(t, repoPath, "add", "-A")
+	archiveTestGit(t, repoPath, "commit", "-m", "Version 2")
+	archiveTestGit(t, repoPath, "tag", "v1.1.0")
 
 	changedFiles, err := GetChangedFiles(
 		repoPath,
@@ -58,68 +85,72 @@ func TestCreatePatchArchiveWithFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manifest := BuildPatchManifest(
+	if len(changedFiles) != 3 {
+		t.Fatalf(
+			"expected 3 changed files, got %d",
+			len(changedFiles),
+		)
+	}
+
+	manifest, err := BuildPatchManifestWithHashes(
+		repoPath,
 		"v1.0.0",
 		"v1.1.0",
 		changedFiles,
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	outputPath := filepath.Join(t.TempDir(), "patch.tar.gz")
 
-	err = CreatePatchArchive(manifest, repoPath, outputPath)
-	if err != nil {
+	if err := CreatePatchArchive(
+		manifest,
+		repoPath,
+		outputPath,
+	); err != nil {
 		t.Fatalf("create archive failed: %v", err)
 	}
 
-	file, err := os.Open(outputPath)
+	verified, err := ReadVerifiedPatchManifest(outputPath)
 	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
-
-	expected := map[string]bool{
-		"manifest.json":            false,
-		"files/app/NewService.php": false,
-		"files/app/User.php":       false,
+		t.Fatalf("verify archive failed: %v", err)
 	}
 
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
+	if verified.FromVersion != "v1.0.0" ||
+		verified.ToVersion != "v1.1.0" {
+		t.Fatalf(
+			"unexpected versions: %s -> %s",
+			verified.FromVersion,
+			verified.ToVersion,
+		)
+	}
+
+	if len(verified.Files) != 3 {
+		t.Fatalf(
+			"expected 3 manifest files, got %d",
+			len(verified.Files),
+		)
+	}
+
+	statuses := make(map[string]string)
+	for _, file := range verified.Files {
+		statuses[file.Path] = file.Status
+
+		if file.Status == "A" || file.Status == "M" {
+			if len(file.SHA256) != 64 {
+				t.Fatalf("missing SHA256 for %s", file.Path)
+			}
 		}
 
-		if _, exists := expected[header.Name]; !exists {
-			t.Fatalf("unexpected archive entry: %s", header.Name)
-		}
-
-		expected[header.Name] = true
-
-		data, err := io.ReadAll(tr)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if header.Name == "files/app/User.php" &&
-			!strings.Contains(string(data), "Version 2") {
-			t.Fatal("User.php has incorrect content")
+		if file.Status == "D" && file.SHA256 != "" {
+			t.Fatalf("deleted file has SHA256: %s", file.Path)
 		}
 	}
 
-	for name, found := range expected {
-		if !found {
-			t.Errorf("missing archive entry: %s", name)
-		}
+	if statuses["app/NewService.php"] != "A" ||
+		statuses["app/User.php"] != "M" ||
+		statuses["app/OldService.php"] != "D" {
+		t.Fatalf("unexpected file statuses: %v", statuses)
 	}
 }

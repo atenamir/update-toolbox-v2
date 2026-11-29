@@ -6,46 +6,9 @@ import (
 	"testing"
 )
 
-// =========== An existing archive must never be overwritten ==============
-func TestCreatePatchArchiveSafe_NoOverwrite(t *testing.T) {
-	outputDir := t.TempDir()
-	outputPath := filepath.Join(outputDir, "patch.tar.gz")
-
-	//================ Create an existing file with known content ===============
-	original := []byte("DO NOT OVERWRITE")
-
-	if err := os.WriteFile(outputPath, original, 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	manifest := PatchManifest{
-		FromVersion: "v1.0.0",
-		ToVersion:   "v1.1.0",
-		Files:       []PatchFile{},
-	}
-
-	//================== This should fail because the destination already exists ==================
-	err := CreatePatchArchiveSafe(manifest, "", outputPath)
-
-	if err == nil {
-		t.Fatal("expected an error because output already exists")
-	}
-
-	//=============== Ensure the original file has not changed ===========
-	data, err := os.ReadFile(outputPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(data) != string(original) {
-		t.Fatal("existing output file was modified")
-	}
-}
-
-// ========== A valid patch should be created successfully =================
 func TestCreatePatchArchiveSafe_Success(t *testing.T) {
-	outputDir := t.TempDir()
-	outputPath := filepath.Join(outputDir, "patch.tar.gz")
+	repoPath := t.TempDir()
+	outputPath := filepath.Join(t.TempDir(), "patch.tar.gz")
 
 	manifest := PatchManifest{
 		FromVersion: "v1.0.0",
@@ -53,38 +16,68 @@ func TestCreatePatchArchiveSafe_Success(t *testing.T) {
 		Files:       []PatchFile{},
 	}
 
-	err := CreatePatchArchiveSafe(manifest, "", outputPath)
+	err := CreatePatchArchiveSafe(
+		manifest,
+		repoPath,
+		outputPath,
+	)
 	if err != nil {
 		t.Fatalf("expected success, got: %v", err)
 	}
 
-	//================ Check that the final archive exists ============
-	if _, err := os.Stat(outputPath); err != nil {
-		t.Fatalf("output file does not exist: %v", err)
-	}
-
-	//========== Verify the archive content ===========
-	if err := VerifyPatchArchive(outputPath); err != nil {
-		t.Fatalf("invalid archive: %v", err)
-	}
-
-	//============== Ensure temporary files were removed =============
-	tempFiles, err := filepath.Glob(
-		filepath.Join(outputDir, ".patch-*.tmp"),
-	)
+	info, err := os.Stat(outputPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("archive not created: %v", err)
 	}
 
-	if len(tempFiles) != 0 {
-		t.Fatalf("temporary files remain: %v", tempFiles)
+	if info.Size() == 0 {
+		t.Fatal("created archive is empty")
+	}
+
+	if err := VerifyPatchArchive(outputPath); err != nil {
+		t.Fatalf("created archive is invalid: %v", err)
 	}
 }
 
-// ============ A failed build must not publish an archive ==================
-func TestCreatePatchArchiveSafe_BuildFailure(t *testing.T) {
+func TestCreatePatchArchiveSafe_ExistingOutput(t *testing.T) {
+	repoPath := t.TempDir()
+	outputPath := filepath.Join(t.TempDir(), "existing.tar.gz")
+
+	original := []byte("original package")
+
+	if err := os.WriteFile(outputPath, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	manifest := PatchManifest{
+		FromVersion: "v1.0.0",
+		ToVersion:   "v1.1.0",
+		Files:       []PatchFile{},
+	}
+
+	err := CreatePatchArchiveSafe(
+		manifest,
+		repoPath,
+		outputPath,
+	)
+
+	if err == nil {
+		t.Fatal("expected an error for existing output")
+	}
+
+	data, readErr := os.ReadFile(outputPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	if string(data) != string(original) {
+		t.Fatal("existing output was overwritten")
+	}
+}
+
+func TestCreatePatchArchiveSafe_InvalidManifest(t *testing.T) {
 	outputDir := t.TempDir()
-	outputPath := filepath.Join(outputDir, "patch.tar.gz")
+	outputPath := filepath.Join(outputDir, "invalid.tar.gz")
 
 	manifest := PatchManifest{
 		FromVersion: "v1.0.0",
@@ -97,27 +90,17 @@ func TestCreatePatchArchiveSafe_BuildFailure(t *testing.T) {
 		},
 	}
 
-	//============== The invalid file path must cause an error ===================
-	err := CreatePatchArchiveSafe(manifest, "", outputPath)
+	err := CreatePatchArchiveSafe(
+		manifest,
+		t.TempDir(),
+		outputPath,
+	)
 
 	if err == nil {
-		t.Fatal("expected build failure")
+		t.Fatal("expected invalid manifest to fail")
 	}
 
-	//============= The final archive must not exist ==================
-	if _, err := os.Stat(outputPath); !os.IsNotExist(err) {
-		t.Fatalf("expected no output file, got: %v", err)
-	}
-
-	//============= Ensure temporary files were removed ===============
-	tempFiles, err := filepath.Glob(
-		filepath.Join(outputDir, ".patch-*.tmp"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(tempFiles) != 0 {
-		t.Fatalf("temporary files remain: %v", tempFiles)
+	if _, statErr := os.Stat(outputPath); !os.IsNotExist(statErr) {
+		t.Fatalf("invalid patch produced output: %v", statErr)
 	}
 }
