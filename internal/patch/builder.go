@@ -4,28 +4,28 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 )
 
-// ============= PatchManifest describes the changes included in a patch============
 type PatchManifest struct {
 	FromVersion string      `json:"from_version"`
 	ToVersion   string      `json:"to_version"`
 	Files       []PatchFile `json:"files"`
 }
 
-// =============== PatchFile describes one changed file================
 type PatchFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
 	SHA256 string `json:"sha256,omitempty"`
 }
 
+// BuildPatchManifest creates a list of changed files.
+// It does not read file contents or calculate hashes.
 func BuildPatchManifest(
 	fromVersion string,
 	toVersion string,
 	changedFiles []ChangedFile,
 ) PatchManifest {
-
 	manifest := PatchManifest{
 		FromVersion: fromVersion,
 		ToVersion:   toVersion,
@@ -42,12 +42,66 @@ func BuildPatchManifest(
 	return manifest
 }
 
+// ValidateChangedFiles checks paths, statuses and duplicates.
+func ValidateChangedFiles(files []ChangedFile) error {
+	seen := make(map[string]bool, len(files))
+
+	for _, file := range files {
+		if !validPatchPath(file.Path) {
+			return fmt.Errorf("unsafe patch path %q", file.Path)
+		}
+
+		// manifest.json is reserved for package metadata.
+		if file.Path == "manifest.json" {
+			return fmt.Errorf("reserved patch path %q", file.Path)
+		}
+
+		if seen[file.Path] {
+			return fmt.Errorf("duplicate patch path %q", file.Path)
+		}
+		seen[file.Path] = true
+
+		switch file.Status {
+		case "A", "M", "D":
+			// Supported file operations.
+
+		default:
+			return fmt.Errorf(
+				"unsupported status %q for %q",
+				file.Status,
+				file.Path,
+			)
+		}
+	}
+
+	return nil
+}
+
+// BuildPatchManifestWithHashes creates a validated
+// manifest and calculates SHA-256 for A/M files.
 func BuildPatchManifestWithHashes(
 	repoPath string,
 	fromVersion string,
 	toVersion string,
 	changedFiles []ChangedFile,
 ) (PatchManifest, error) {
+
+	if strings.TrimSpace(fromVersion) == "" ||
+		strings.TrimSpace(toVersion) == "" {
+		return PatchManifest{}, fmt.Errorf(
+			"source and target versions are required",
+		)
+	}
+
+	if fromVersion == toVersion {
+		return PatchManifest{}, fmt.Errorf(
+			"source and target versions must be different",
+		)
+	}
+
+	if err := ValidateChangedFiles(changedFiles); err != nil {
+		return PatchManifest{}, err
+	}
 
 	manifest := BuildPatchManifest(
 		fromVersion,
@@ -66,25 +120,25 @@ func BuildPatchManifestWithHashes(
 				file.Path,
 			)
 			if err != nil {
-				return PatchManifest{}, err
+				return PatchManifest{}, fmt.Errorf(
+					"read changed file %q: %w",
+					file.Path,
+					err,
+				)
 			}
 
 			file.SHA256 = CalculateSHA256(data)
 
 		case "D":
-			//========== Deleted files have no target content =================
-
-		default:
-			return PatchManifest{}, fmt.Errorf(
-				"unsupported file status %q",
-				file.Status,
-			)
+			// Deleted files have no content in target.
+			file.SHA256 = ""
 		}
 	}
 
 	return manifest, nil
 }
 
+// WritePatchManifest saves a manifest as formatted JSON.
 func WritePatchManifest(
 	manifest PatchManifest,
 	outputPath string,
@@ -92,11 +146,17 @@ func WritePatchManifest(
 
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode patch manifest: %w", err)
+		return fmt.Errorf(
+			"encode patch manifest: %w",
+			err,
+		)
 	}
 
 	if err := os.WriteFile(outputPath, data, 0644); err != nil {
-		return fmt.Errorf("write patch manifest: %w", err)
+		return fmt.Errorf(
+			"write patch manifest: %w",
+			err,
+		)
 	}
 
 	return nil
