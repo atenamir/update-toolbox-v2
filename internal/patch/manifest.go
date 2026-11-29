@@ -11,6 +11,7 @@ type Manifest struct {
 	Version        string         `json:"version"`
 	PackageVersion PackageVersion `json:"package_version"`
 }
+
 type PackageVersion struct {
 	Baadbaan  string `json:"baadbaan"`
 	Technical string `json:"technical"`
@@ -19,32 +20,40 @@ type PackageVersion struct {
 	Discovery string `json:"discovery"`
 }
 
-// ===================== LoadManifest reads and parses a JSON manifest file ===============
-func LoadManifest(path string) ([]Manifest, error) {
-	data, err := os.ReadFile(path)
+// LoadManifest reads all releases from package.json.
+func LoadManifest(filePath string) ([]Manifest, error) {
+	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("read manifest %q: %w", path, err)
+		return nil, fmt.Errorf("read manifest %q: %w", filePath, err)
 	}
 
 	var manifests []Manifest
 
 	if err := json.Unmarshal(data, &manifests); err != nil {
-		return nil, fmt.Errorf("parse manifest %q: %w", path, err)
+		return nil, fmt.Errorf("parse manifest %q: %w", filePath, err)
+	}
+
+	if err := ValidateManifest(manifests); err != nil {
+		return nil, err
 	}
 
 	return manifests, nil
 }
 
-// ================= ValidateManifest checks the release manifest ==================
-
+// ValidateManifest validates the last two releases used for patch creation.
 func ValidateManifest(manifests []Manifest) error {
-	if len(manifests) != 2 {
-		return fmt.Errorf("expected exactly 2 releases, got %d", len(manifests))
+	if len(manifests) < 2 {
+		return fmt.Errorf(
+			"manifest requires at least 2 releases, got %d",
+			len(manifests),
+		)
 	}
 
 	var errorsFound []string
 
-	for i, manifest := range manifests {
+	for i := len(manifests) - 2; i < len(manifests); i++ {
+		manifest := manifests[i]
+
 		if strings.TrimSpace(manifest.Version) == "" {
 			errorsFound = append(
 				errorsFound,
@@ -78,13 +87,31 @@ func ValidateManifest(manifests []Manifest) error {
 	}
 
 	if len(errorsFound) > 0 {
-		return fmt.Errorf("invalid manifest:\n%s",
-			strings.Join(errorsFound, "\n"))
+		return fmt.Errorf(
+			"invalid manifest:\n%s",
+			strings.Join(errorsFound, "\n"),
+		)
 	}
 
-	if manifests[0].Version == manifests[1].Version {
+	from := manifests[len(manifests)-2]
+	to := manifests[len(manifests)-1]
+
+	if from.Version == to.Version {
 		return fmt.Errorf("source and target versions must be different")
 	}
 
 	return nil
+}
+
+// SelectReleasePair returns the last two releases,
+// matching the selection behavior of Update Toolbox V1.
+func SelectReleasePair(manifests []Manifest) (Manifest, Manifest, error) {
+	if err := ValidateManifest(manifests); err != nil {
+		return Manifest{}, Manifest{}, err
+	}
+
+	from := manifests[len(manifests)-2]
+	to := manifests[len(manifests)-1]
+
+	return from, to, nil
 }
