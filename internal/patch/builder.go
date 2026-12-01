@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 type PatchManifest struct {
 	FromVersion string      `json:"from_version"`
 	ToVersion   string      `json:"to_version"`
 	Files       []PatchFile `json:"files"`
+ Target *runtimeconfig.Target `json:"target,omitempty"`
 }
 
 type PatchFile struct {
