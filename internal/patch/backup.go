@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+ "runtime"
 )
 
 // ====================CreateBackup saves installed files that a patch ================
@@ -14,6 +15,30 @@ func CreateBackup(
 	manifest PatchManifest,
 	installDir string,
 ) (string, error) {
+ // Preserve the existing lab API. Customer Linux installs must call
+ // CreateBackupAt with an explicit, validated /tmp root.
+ return CreateBackupAt(manifest, installDir, os.TempDir())
+}
+
+// CreateBackupAt creates a private, unique backup directory below backupRoot.
+// The host path is validated, never read from a patch archive. On Linux the
+// root is restricted to /tmp to match the deployment policy.
+func CreateBackupAt(
+ manifest PatchManifest,
+ installDir string,
+ backupRoot string,
+) (string,error) {
+ if backupRoot=="" || !filepath.IsAbs(backupRoot) {
+  return "",fmt.Errorf("backup root must be an absolute path")
+ }
+ if runtime.GOOS=="linux" && filepath.Clean(backupRoot)!="/tmp" {
+  return "",fmt.Errorf("Linux backup root must be /tmp")
+ }
+ rootInfo,err:=os.Lstat(backupRoot)
+ if err!=nil{return "",fmt.Errorf("inspect backup root: %w",err)}
+ if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink!=0 {
+  return "",fmt.Errorf("backup root must be a real directory")
+ }
 
 	if err := ValidatePatchManifest(manifest); err != nil {
 		return "", fmt.Errorf("validate backup manifest: %w", err)
@@ -29,7 +54,7 @@ func CreateBackup(
 	}
 	defer installed.Close()
 
-	backupDir, err := os.MkdirTemp("", "toolbox-backup-*")
+	backupDir, err := os.MkdirTemp(backupRoot, "toolbox-backup-*")
 	if err != nil {
 		return "", fmt.Errorf("create backup directory: %w", err)
 	}
