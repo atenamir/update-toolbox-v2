@@ -24,7 +24,15 @@ func labRequest(t *testing.T, script string) Request {
 func TestDumpCreatesVerifiedPrivateBackup(t *testing.T){
  r:=labRequest(t,`[ "$MYSQL_PWD" = "private-password" ] || exit 20
 [ "$1" = compose ] || exit 21
-case " $* " in *" --single-transaction "*" --quick "*) ;; *) exit 22;; esac
+seen_transaction=0
+seen_quick=0
+for arg in "$@"; do
+  case "$arg" in
+    --single-transaction) seen_transaction=1 ;;
+    --quick) seen_quick=1 ;;
+  esac
+done
+[ "$seen_transaction" -eq 1 ] && [ "$seen_quick" -eq 1 ] || exit 22
 printf '%s\n' '-- MariaDB dump' 'CREATE TABLE dummy(id INT);'`)
  got,err:=Dump(context.Background(),r)
  if err!=nil{t.Fatal(err)}
