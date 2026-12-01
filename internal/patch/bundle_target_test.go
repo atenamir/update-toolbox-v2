@@ -20,6 +20,16 @@ func TestTargetedMultiComponentBundleRoundTrip(t *testing.T) {
   t.Fatalf("build targeted bundle: %v",err)
  }
  if err:=VerifyMultiComponentPackage(bundle);err!=nil{t.Fatalf("verify bundle: %v",err)}
+ if _,err:=CheckVerifiedBundleTarget(bundle,runtimeconfig.Host{OS:"linux",Arch:"amd64",Family:"debian",Distro:"ubuntu"});err!=nil{
+  t.Fatalf("matching host rejected: %v",err)
+ }
+ if _,err:=CheckVerifiedBundleTarget(bundle,runtimeconfig.Host{OS:"linux",Arch:"amd64",Family:"rhel",Distro:"rocky"});err==nil{
+  t.Fatal("expected target mismatch for RHEL host")
+ }
+ if _,err:=CheckVerifiedBundleTarget(bundle,runtimeconfig.Host{OS:"linux",Arch:"arm64",Family:"debian",Distro:"ubuntu"});err==nil{
+  t.Fatal("expected target mismatch for arm64 host")
+ }
+
  dest:=filepath.Join(t.TempDir(),"extracted")
  manifest,err:=ExtractVerifiedMultiComponentPackage(bundle,dest)
  if err!=nil{t.Fatalf("extract bundle: %v",err)}
