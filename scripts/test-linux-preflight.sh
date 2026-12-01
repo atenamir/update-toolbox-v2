@@ -4,7 +4,7 @@
 # customer installations, databases, services, or Docker containers.
 set -Eeuo pipefail
 
-for command in go git curl; do
+for command in git curl; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "Missing required command: $command" >&2
     exit 1
@@ -16,8 +16,8 @@ if [[ ! -f /etc/os-release ]]; then
 fi
 # shellcheck disable=SC1091
 source /etc/os-release
-if [[ "${ID:-}" != ubuntu || "$(go env GOARCH)" != amd64 ]]; then
-  echo "Requires Ubuntu/amd64; found ${ID:-unknown}/$(go env GOARCH)" >&2
+if [[ "${ID:-}" != ubuntu || "$(uname -m)" != x86_64 ]]; then
+  echo "Requires Ubuntu/amd64; found ${ID:-unknown}/$(uname -m)" >&2
   exit 1
 fi
 
@@ -32,8 +32,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[setup] Building standalone CLI/API executable"
-go build -o "$workdir/update-toolbox" .
+echo "[setup] Preparing standalone Linux CLI/API executable"
+if [[ -n "${TOOLBOX_LAB_BINARY:-}" ]]; then
+  if [[ ! -f "$TOOLBOX_LAB_BINARY" ]]; then
+    echo "Missing TOOLBOX_LAB_BINARY file: $TOOLBOX_LAB_BINARY" >&2
+    exit 1
+  fi
+  cp -- "$TOOLBOX_LAB_BINARY" "$workdir/update-toolbox"
+  chmod 700 "$workdir/update-toolbox"
+else
+  if ! command -v go >/dev/null 2>&1; then
+    echo "Go missing in WSL: build on Windows with GOOS=linux GOARCH=amd64, then set TOOLBOX_LAB_BINARY" >&2
+    exit 1
+  fi
+  go build -o "$workdir/update-toolbox" .
+fi
+if ! "$workdir/update-toolbox" version >/dev/null; then
+  echo "The supplied executable cannot run on this Linux host" >&2
+  exit 1
+fi
 
 mkdir -p "$workdir/repository"
 (
