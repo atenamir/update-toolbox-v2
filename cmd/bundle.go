@@ -61,3 +61,20 @@ func newBundleVerifyCmd() *cobra.Command {
   },
  }
 }
+
+// newBundleTargetCheckCmd checks bundle OS compatibility on the local server.
+// It performs no installation and does not check installed component versions.
+func newBundleTargetCheckCmd() *cobra.Command {
+ return &cobra.Command{
+  Use:"bundle-target-check <bundle.tar.gz>",
+  Short:"Verify a multi-component bundle and compare its target with this host",
+  Args:cobra.ExactArgs(1),
+  RunE:func(cmd *cobra.Command,args []string)error{
+   host:=runtimeconfig.DetectHost()
+   _,err:=patch.CheckVerifiedBundleTarget(args[0],host)
+   if err!=nil{return err}
+   _,err=fmt.Fprintf(cmd.OutOrStdout(),"Bundle targets this host: %s/%s family=%s distro=%s\n",host.OS,host.Arch,host.Family,host.Distro)
+   return err
+  },
+ }
+}
