@@ -6,6 +6,7 @@ import (
  "fmt"
  "io"
  "os"
+ "path"
  "path/filepath"
  "regexp"
  "runtime"
@@ -115,9 +116,19 @@ func (c Config) Validate() error {
   }
  }
  if c.MaxParallel<1 || c.MaxParallel>32{return fmt.Errorf("max_parallel must be from 1 to 32")}
- if c.BackupDir=="" || !filepath.IsAbs(c.BackupDir){return fmt.Errorf("backup_dir must be an absolute path")}
- // Backup policy for Linux customer deployments: no persistent backup location.
- if c.Target.OS=="linux" && filepath.ToSlash(filepath.Clean(c.BackupDir))!="/tmp" {
+ // Validate the backup path using the *target* OS conventions, not
+ // those of the developer's host (for example, Windows rejects "/tmp").
+ if c.Target.OS=="windows" {
+  if c.BackupDir=="" || !filepath.IsAbs(c.BackupDir) {
+   return fmt.Errorf("backup_dir must be an absolute Windows path")
+  }
+ } else {
+  if c.BackupDir=="" || !path.IsAbs(c.BackupDir) || strings.Contains(c.BackupDir,"\\") {
+   return fmt.Errorf("backup_dir must be an absolute POSIX path")
+  }
+ }
+ // All Linux customer backups must stay under /tmp.
+ if c.Target.OS=="linux" && path.Clean(c.BackupDir)!="/tmp" {
   return fmt.Errorf("Linux backup_dir must be /tmp")
  }
  for name,command:=range c.Commands{
