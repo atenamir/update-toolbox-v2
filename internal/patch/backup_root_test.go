@@ -23,8 +23,14 @@ func TestBackupCreatedUnderExplicitRoot(t *testing.T) {
  }
  info,err:=os.Stat(backup)
  if err!=nil{t.Fatal(err)}
- if !info.IsDir() || info.Mode().Perm()&0077 != 0{
-  t.Fatalf("backup is not a private directory: %s (%v)",backup,info.Mode())
+ if !info.IsDir() {
+  t.Fatalf("backup path is not a directory: %s (%v)",backup,info.Mode())
+ }
+ // Windows exposes ACLs rather than POSIX permission bits; Go's Mode().Perm()
+ // can show 0777 there even when os.MkdirTemp created the directory correctly.
+ // Enforce POSIX owner-only permissions on the actual Linux deployment target.
+ if runtime.GOOS=="linux" && info.Mode().Perm()&0077 != 0 {
+  t.Fatalf("Linux backup directory is not owner-only: %s (%v)",backup,info.Mode())
  }
 }
 
