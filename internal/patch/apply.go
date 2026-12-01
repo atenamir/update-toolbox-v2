@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // ================== ApplyPatchToCopy applies a verified patch to a separate ==================
@@ -55,6 +57,12 @@ func ApplyPatchToCopy(
 	}
 
 	//============== Disallow symlinks in this lab installation ========================
+	if manifest.Target != nil {
+  if err := runtimeconfig.Compatible(*manifest.Target, runtimeconfig.DetectHost()); err != nil {
+   return "", "", fmt.Errorf("incompatible patch target: %w", err)
+  }
+ }
+
 	if err := checkInstallationFiles(installDir); err != nil {
 		return "", "", err
 	}
