@@ -72,3 +72,18 @@ func TestRejectUnsafeCommand(t *testing.T){
  c.Commands=map[string]Command{"composer":{Executable:"/usr/bin/composer",Args:[]string{"ok\nunsafe"}}}
  if err:=c.Validate();err==nil || !strings.Contains(err.Error(),"argument"){t.Fatalf("unexpected error: %v",err)}
 }
+
+func TestLinuxTargetBackupPathIsHostIndependent(t *testing.T) {
+ c:=Default()
+ c.Target=Target{OS:"linux",Arch:"amd64",Distro:"debian",Family:"debian"}
+ c.BackupDir="/tmp"
+ if err:=c.Validate();err!=nil{
+  t.Fatalf("Linux /tmp must validate on any developer OS: %v",err)
+ }
+ for _,invalid:=range []string{"tmp","/var/tmp","C:\\tmp"}{
+  c.BackupDir=invalid
+  if err:=c.Validate();err==nil{
+   t.Fatalf("expected invalid Linux backup dir %q",invalid)
+  }
+ }
+}
