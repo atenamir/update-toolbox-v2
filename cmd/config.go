@@ -30,6 +30,19 @@ func newConfigCmd() *cobra.Command {
   },
  })
  root.AddCommand(&cobra.Command{
+  Use:"check-host",
+  Short:"Verify the configured patch target matches this host",
+  Args:cobra.NoArgs,
+  RunE:func(cmd *cobra.Command,args []string)error{
+   c,err:=runtimeconfig.Load(path)
+   if err!=nil{return err}
+   h:=runtimeconfig.DetectHost()
+   if err:=runtimeconfig.Compatible(c.Target,h);err!=nil{return err}
+   _,err=fmt.Fprintln(cmd.OutOrStdout(),"Configured target matches this host")
+   return err
+  },
+ })
+ root.AddCommand(&cobra.Command{
   Use:"host",
   Short:"Show detected local OS, architecture and Linux distribution",
   Args:cobra.NoArgs,
