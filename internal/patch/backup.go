@@ -108,6 +108,13 @@ func CreateBackupAt(
 		return "", fmt.Errorf("save backup manifest: %w", err)
 	}
 
+ if err:=makeBackupIntegrityIndex(backupDir,manifest);err!=nil{
+  return "",fmt.Errorf("write backup integrity index: %w",err)
+ }
+ if err:=VerifyBackupIntegrity(backupDir);err!=nil{
+  return "",fmt.Errorf("verify new backup integrity: %w",err)
+ }
+
 	complete = true
 
 	return backupDir, nil
