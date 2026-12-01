@@ -5,8 +5,12 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	toolboxversion "github.com/atenamir/update-toolbox-v2/internal/version"
 )
 
+// Manifest represents one platform release.
+// version + package_version structs.
 type Manifest struct {
 	Version        string         `json:"version"`
 	PackageVersion PackageVersion `json:"package_version"`
@@ -20,27 +24,43 @@ type PackageVersion struct {
 	Discovery string `json:"discovery"`
 }
 
-// LoadManifest reads all releases from package.json.
+// LoadManifest reads and validates the package release history.
 func LoadManifest(filePath string) ([]Manifest, error) {
+	if strings.TrimSpace(filePath) == "" {
+		return nil, fmt.Errorf("manifest file path is required")
+	}
+
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("read manifest %q: %w", filePath, err)
+		return nil, fmt.Errorf(
+			"read manifest %q: %w",
+			filePath,
+			err,
+		)
 	}
 
 	var manifests []Manifest
 
 	if err := json.Unmarshal(data, &manifests); err != nil {
-		return nil, fmt.Errorf("parse manifest %q: %w", filePath, err)
+		return nil, fmt.Errorf(
+			"parse manifest %q: %w",
+			filePath,
+			err,
+		)
 	}
 
 	if err := ValidateManifest(manifests); err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"validate manifest %q: %w",
+			filePath,
+			err,
+		)
 	}
 
 	return manifests, nil
 }
 
-// ValidateManifest validates the last two releases used for patch creation.
+
 func ValidateManifest(manifests []Manifest) error {
 	if len(manifests) < 2 {
 		return fmt.Errorf(
@@ -49,15 +69,22 @@ func ValidateManifest(manifests []Manifest) error {
 		)
 	}
 
-	var errorsFound []string
+	fromIndex := len(manifests) - 2
+	toIndex := len(manifests) - 1
 
-	for i := len(manifests) - 2; i < len(manifests); i++ {
-		manifest := manifests[i]
+	var problems []string
 
-		if strings.TrimSpace(manifest.Version) == "" {
-			errorsFound = append(
-				errorsFound,
-				fmt.Sprintf("release %d: version is required", i+1),
+	for _, index := range []int{fromIndex, toIndex} {
+		release := manifests[index]
+		releaseNumber := index + 1
+
+		if strings.TrimSpace(release.Version) == "" {
+			problems = append(
+				problems,
+				fmt.Sprintf(
+					"release %d: version is required",
+					releaseNumber,
+				),
 			)
 		}
 
@@ -65,20 +92,20 @@ func ValidateManifest(manifests []Manifest) error {
 			name    string
 			version string
 		}{
-			{"baadbaan", manifest.PackageVersion.Baadbaan},
-			{"technical", manifest.PackageVersion.Technical},
-			{"docker", manifest.PackageVersion.Docker},
-			{"toolbox", manifest.PackageVersion.Toolbox},
-			{"discovery", manifest.PackageVersion.Discovery},
+			{"baadbaan", release.PackageVersion.Baadbaan},
+			{"technical", release.PackageVersion.Technical},
+			{"docker", release.PackageVersion.Docker},
+			{"toolbox", release.PackageVersion.Toolbox},
+			{"discovery", release.PackageVersion.Discovery},
 		}
 
 		for _, component := range components {
 			if strings.TrimSpace(component.version) == "" {
-				errorsFound = append(
-					errorsFound,
+				problems = append(
+					problems,
 					fmt.Sprintf(
 						"release %d: package_version.%s is required",
-						i+1,
+						releaseNumber,
 						component.name,
 					),
 				)
@@ -86,32 +113,53 @@ func ValidateManifest(manifests []Manifest) error {
 		}
 	}
 
-	if len(errorsFound) > 0 {
+	if len(problems) > 0 {
 		return fmt.Errorf(
 			"invalid manifest:\n%s",
-			strings.Join(errorsFound, "\n"),
+			strings.Join(problems, "\n"),
 		)
 	}
 
-	from := manifests[len(manifests)-2]
-	to := manifests[len(manifests)-1]
+	from := manifests[fromIndex]
+	to := manifests[toIndex]
 
-	if from.Version == to.Version {
-		return fmt.Errorf("source and target versions must be different")
+	// Validate the declared platform release transition.
+	//
+	// This is manifest-level validation only.
+	// The first argument is deliberately the declared
+	// source version, NOT a detected installed version.
+	//
+	// Actual installation checks must separately call
+	// the version guard with the real installed version.
+	if _, err := toolboxversion.ValidateTransition(
+		from.Version,
+		from.Version,
+		to.Version,
+		toolboxversion.TransitionPolicy{},
+	); err != nil {
+		return fmt.Errorf(
+			"invalid release transition %q -> %q: %w",
+			from.Version,
+			to.Version,
+			err,
+		)
 	}
 
 	return nil
 }
 
-// SelectReleasePair returns the last two releases,
-// matching the selection behavior of Update Toolbox V1.
-func SelectReleasePair(manifests []Manifest) (Manifest, Manifest, error) {
+// SelectReleasePair returns the last two releases.
+//
+// This preserves the release-selection behavior of
+// Update Toolbox V1.
+func SelectReleasePair(
+	manifests []Manifest,
+) (Manifest, Manifest, error) {
 	if err := ValidateManifest(manifests); err != nil {
 		return Manifest{}, Manifest{}, err
 	}
 
-	from := manifests[len(manifests)-2]
-	to := manifests[len(manifests)-1]
+	last := len(manifests) - 1
 
-	return from, to, nil
+	return manifests[last-1], manifests[last], nil
 }
