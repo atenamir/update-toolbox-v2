@@ -15,9 +15,11 @@ func CreateBackup(
 	manifest PatchManifest,
 	installDir string,
 ) (string, error) {
- // Preserve the existing lab API. Customer Linux installs must call
- // CreateBackupAt with an explicit, validated /tmp root.
- return CreateBackupAt(manifest, installDir, os.TempDir())
+ // Preserve the existing lab API, but on Linux always use /tmp even if
+ // TMPDIR points elsewhere. Customer services should pass the root explicitly.
+ root := os.TempDir()
+ if runtime.GOOS=="linux" {root="/tmp"}
+ return CreateBackupAt(manifest, installDir, root)
 }
 
 // CreateBackupAt creates a private, unique backup directory below backupRoot.
