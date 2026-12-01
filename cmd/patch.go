@@ -20,6 +20,7 @@ Available operations include creating and verifying update packages.`,
  patchCmd.AddCommand(newBundleCreateCmd())
  patchCmd.AddCommand(newBundleVerifyCmd())
  patchCmd.AddCommand(newBundleTargetCheckCmd())
+ patchCmd.AddCommand(newBundlePreflightCmd())
 
 	return patchCmd
 }
