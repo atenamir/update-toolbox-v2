@@ -32,6 +32,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+echo "[setup] Building standalone CLI/API executable"
+go build -o "$workdir/update-toolbox" .
+
 mkdir -p "$workdir/repository"
 (
  cd "$workdir/repository"
@@ -78,17 +81,17 @@ JSON
 printf 'v1.0.0\n' > "$workdir/installed-version.txt"
 
 echo "[1/6] Building a V1-release-based Ubuntu bundle"
-go run . patch bundle-create "$workdir/package.json" \
+"$workdir/update-toolbox" patch bundle-create "$workdir/package.json" \
   --repo-baadbaan "$workdir/repository" \
   --config "$workdir/runtime.json" \
   --output "$workdir/bundle.tar.gz"
 
 echo "[2/6] Verifying nested bundle content + host"
-go run . patch bundle-verify "$workdir/bundle.tar.gz"
-go run . patch bundle-target-check "$workdir/bundle.tar.gz"
+"$workdir/update-toolbox" patch bundle-verify "$workdir/bundle.tar.gz"
+"$workdir/update-toolbox" patch bundle-target-check "$workdir/bundle.tar.gz"
 
 echo "[3/6] Positive CLI preflight (installed v1.0.0)"
-go run . patch bundle-preflight "$workdir/bundle.tar.gz" \
+"$workdir/update-toolbox" patch bundle-preflight "$workdir/bundle.tar.gz" \
   --version-file "baadbaan=$workdir/installed-version.txt" \
   > "$workdir/cli-result.json"
 grep -q '"allowed":true' "$workdir/cli-result.json"
@@ -99,7 +102,7 @@ TOOLBOX_API_TOKEN="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 export TOOLBOX_API_TOKEN
 # Use a dedicated loopback port; no customer API ports are modified.
 port="${TOOLBOX_LAB_PORT:-18089}"
-go run . serve --listen "127.0.0.1:$port" > "$workdir/server.log" 2>&1 &
+"$workdir/update-toolbox" serve --listen "127.0.0.1:$port" > "$workdir/server.log" 2>&1 &
 server_pid="$!"
 ready=0
 for attempt in $(seq 1 50); do
