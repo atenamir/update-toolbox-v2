@@ -25,6 +25,7 @@ type Target struct {
  OS string `json:"os"`
  Arch string `json:"arch"`
  Distro string `json:"distro,omitempty"`
+ Family string `json:"family,omitempty"`
 }
 
 // Command uses an executable and argument vector, never an interpolated shell string.
@@ -75,6 +76,7 @@ func Load(path string) (Config,error) {
   {"TOOLBOX_TARGET_OS",&c.Target.OS},
   {"TOOLBOX_TARGET_ARCH",&c.Target.Arch},
   {"TOOLBOX_LINUX_DISTRO",&c.Target.Distro},
+  {"TOOLBOX_LINUX_FAMILY",&c.Target.Family},
   {"TOOLBOX_BACKUP_DIR",&c.BackupDir},
  } {
   if value,ok:=os.LookupEnv(item.name);ok{*item.dest=value}
@@ -101,6 +103,17 @@ func (c Config) Validate() error {
  if c.Target.Distro!="" && (c.Target.OS!="linux" || !validID.MatchString(c.Target.Distro)){
   return fmt.Errorf("invalid Linux distribution %q",c.Target.Distro)
  }
+ if c.Target.Family!="" {
+  if c.Target.OS!="linux" || !validLinuxFamily(c.Target.Family) {
+   return fmt.Errorf("unsupported Linux family %q",c.Target.Family)
+  }
+  if c.Target.Distro!="" {
+   inferred:=linuxFamily(c.Target.Distro,nil)
+   if inferred!="" && inferred!=c.Target.Family {
+    return fmt.Errorf("Linux distro %q conflicts with family %q",c.Target.Distro,c.Target.Family)
+   }
+  }
+ }
  if c.MaxParallel<1 || c.MaxParallel>32{return fmt.Errorf("max_parallel must be from 1 to 32")}
  if c.BackupDir=="" || !filepath.IsAbs(c.BackupDir){return fmt.Errorf("backup_dir must be an absolute path")}
  // Backup policy for Linux customer deployments: no persistent backup location.
@@ -125,26 +138,30 @@ type Host struct {
  OS string `json:"os"`
  Arch string `json:"arch"`
  Distro string `json:"distro,omitempty"`
+ Family string `json:"family,omitempty"`
+ VersionID string `json:"version_id,omitempty"`
 }
 func DetectHost() Host {
- h:=Host{OS:runtime.GOOS, Arch:runtime.GOARCH}
+ h:=Host{OS:runtime.GOOS,Arch:runtime.GOARCH}
  if h.OS!="linux"{return h}
  b,err:=os.ReadFile("/etc/os-release")
- if err!=nil{return h}
- for _,line:=range strings.Split(string(b),"\n"){
-  if strings.HasPrefix(line,"ID="){
-   v:=strings.Trim(strings.TrimPrefix(line,"ID="), "\"' ")
-   if validID.MatchString(v){h.Distro=v}
-   break
-  }
+ if err!=nil{
+  b,err=os.ReadFile("/usr/lib/os-release")
+  if err!=nil{return h}
  }
- return h
+ identified:=ParseOSRelease(b)
+ identified.OS=h.OS
+ identified.Arch=h.Arch
+ return identified
 }
 
-// Compatible requires exact OS and architecture and, when specified, Linux distro.
+// Compatible refuses mismatching OS/arch, selected family or exact distribution.
 func Compatible(target Target, host Host) error {
  if target.OS!=host.OS || target.Arch!=host.Arch {
   return fmt.Errorf("patch targets %s/%s but host is %s/%s",target.OS,target.Arch,host.OS,host.Arch)
+ }
+ if target.Family!="" && target.Family!=host.Family {
+  return fmt.Errorf("patch requires Linux family %q but host is %q",target.Family,host.Family)
  }
  if target.Distro!="" && target.Distro!=host.Distro{
   return fmt.Errorf("patch targets Linux distro %q but host is %q",target.Distro,host.Distro)
