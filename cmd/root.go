@@ -20,6 +20,7 @@ from failed update operations.`,
 	rootCmd.AddCommand(newVersionCmd())
 	rootCmd.AddCommand(newConfigCmd())
 	rootCmd.AddCommand(newPatchCmd())
+ rootCmd.AddCommand(newServeCmd())
 	return rootCmd
 }
 
