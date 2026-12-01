@@ -15,6 +15,8 @@ Available operations include creating and verifying update packages.`,
 	patchCmd.AddCommand(newPreflightCmd())
 	patchCmd.AddCommand(newBackupCmd())
 	patchCmd.AddCommand(newApplyCmd())
+	patchCmd.AddCommand(newRecoverCmd())
+	patchCmd.AddCommand(newComponentsCmd())
 
 	return patchCmd
 }

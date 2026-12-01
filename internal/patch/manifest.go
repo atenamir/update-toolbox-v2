@@ -60,7 +60,6 @@ func LoadManifest(filePath string) ([]Manifest, error) {
 	return manifests, nil
 }
 
-
 func ValidateManifest(manifests []Manifest) error {
 	if len(manifests) < 2 {
 		return fmt.Errorf(

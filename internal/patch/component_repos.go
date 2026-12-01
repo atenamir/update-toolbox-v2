@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-//=================== ComponentRepositoryPlan contains the repository and ================
-//==================== exact Git revisions required to update one component =====================
+// =================== ComponentRepositoryPlan contains the repository and ================
+// ==================== exact Git revisions required to update one component =====================
 type ComponentRepositoryPlan struct {
 	Name       string
 	RepoPath   string
@@ -19,8 +19,8 @@ type ComponentRepositoryPlan struct {
 	ToCommit   string
 }
 
-//================== BuildComponentRepositoryPlan connects changed components =================
-//=============== to their repositories and resolves their Git tags =================
+// ================== BuildComponentRepositoryPlan connects changed components =================
+// =============== to their repositories and resolves their Git tags =================
 func BuildComponentRepositoryPlan(
 	releases []Manifest,
 	repositoryPaths map[string]string,
