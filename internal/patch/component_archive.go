@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 const (
@@ -34,6 +36,12 @@ func BuildComponentArchive(
 	plan ComponentRepositoryPlan,
 	outputPath string,
 ) error {
+ return BuildComponentArchiveForTarget(plan,outputPath,nil)
+}
+
+// BuildComponentArchiveForTarget binds an explicit OS/architecture to a component.
+func BuildComponentArchiveForTarget(plan ComponentRepositoryPlan,outputPath string,target *runtimeconfig.Target) error {
+ if target!=nil {if err:=target.Validate();err!=nil{return err}}
 	if strings.TrimSpace(outputPath) == "" {
 		return fmt.Errorf("output path is required")
 	}
@@ -60,6 +68,7 @@ func BuildComponentArchive(
 		FromVersion: plan.FromTag,
 		ToVersion:   plan.ToTag,
 		Files:       make([]PatchFile, 0, len(changes)),
+ Target: target,
 	}
 
 	blobs := make(map[string]componentBlob)
