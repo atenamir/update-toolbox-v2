@@ -1,6 +1,9 @@
 package patch
 
-import "fmt"
+import (
+ "fmt"
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+)
 
 // CreatePatch coordinates the patch creation process.
 func CreatePatch(
@@ -9,6 +12,13 @@ func CreatePatch(
 	outputPath string,
 ) (PatchManifest, error) {
 
+	return CreatePatchForTarget(manifestPath, repoPath, outputPath, nil)
+}
+
+// CreatePatchForTarget binds a target OS and architecture into the archive manifest.
+// A nil target keeps legacy lab-only patch generation compatible.
+func CreatePatchForTarget(manifestPath, repoPath, outputPath string, target *runtimeconfig.Target) (PatchManifest,error) {
+ if target != nil {if err:=target.Validate();err!=nil{return PatchManifest{},err}}
 	// 1. Load and validate package releases.
 	manifests, err := LoadManifest(manifestPath)
 	if err != nil {
@@ -49,6 +59,8 @@ func CreatePatch(
 			"build patch manifest: %w", err,
 		)
 	}
+
+	if target != nil { selected:=*target; patchManifest.Target=&selected }
 
 	// 5. Create and verify the archive safely.
 	if err := CreatePatchArchiveSafe(
