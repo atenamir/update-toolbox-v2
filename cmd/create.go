@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+ "os"
 
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
  "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -20,7 +21,7 @@ func newCreateCmd() *cobra.Command {
 
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var target *runtimeconfig.Target
-   if configPath!="" {
+   if configPath!="" || os.Getenv("TOOLBOX_CONFIG")!="" {
     c,err:=runtimeconfig.Load(configPath)
     if err!=nil{return err}
     target=&c.Target
