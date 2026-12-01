@@ -203,7 +203,8 @@ func writeBundle(out *os.File, packageJSON, bundleJSON []byte, manifest BundleMa
 	return gz.Close()
 }
 
-// VerifyMultiComponentPackage validates the outer bundle and every embedded patch,\n// including hashes, version transitions, file manifests, and OS targets.
+// VerifyMultiComponentPackage validates the outer bundle and every embedded patch,
+// including hashes, version metadata, file manifests, and OS targets.
 func VerifyMultiComponentPackage(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
