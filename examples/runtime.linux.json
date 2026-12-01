@@ -2,24 +2,33 @@
   "target": {
     "os": "linux",
     "arch": "amd64",
-    "distro": "ubuntu"
+    "distro": "ubuntu",
+    "family": "debian"
   },
   "backup_dir": "/tmp",
   "max_parallel": 2,
   "commands": {
     "composer": {
       "executable": "/usr/bin/composer",
-      "args": ["install", "--no-interaction", "--no-dev"],
+      "args": [
+        "install",
+        "--no-interaction",
+        "--no-dev"
+      ],
       "timeout_seconds": 600
     },
     "artisan": {
       "executable": "/usr/bin/php",
-      "args": ["artisan"],
+      "args": [
+        "artisan"
+      ],
       "timeout_seconds": 300
     },
     "docker": {
       "executable": "/usr/bin/docker",
-      "args": ["compose"],
+      "args": [
+        "compose"
+      ],
       "timeout_seconds": 600
     }
   }
