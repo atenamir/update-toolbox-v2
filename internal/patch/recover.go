@@ -21,6 +21,11 @@ func RecoverPatchToCopy(
 		return "", fmt.Errorf("installation and backup paths are required")
 	}
 
+ // Recovery must not consume incomplete or corrupted file backups.
+ if err:=VerifyBackupIntegrity(backupDir);err!=nil{
+  return "",fmt.Errorf("verify backup before recovery: %w",err)
+ }
+
 	manifestPath := filepath.Join(backupDir, "manifest.json")
 
 	data, err := os.ReadFile(manifestPath)
