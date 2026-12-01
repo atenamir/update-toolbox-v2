@@ -11,9 +11,7 @@ import (
 
 func newPreflightCmd() *cobra.Command {
 	var scheme string
-	var allowDowngrade bool
 	var allowSame bool
-	var allowUnordered bool
 
 	command := &cobra.Command{
 		Use:   "preflight <patch.tar.gz> <installed-version-file>",
@@ -30,9 +28,7 @@ func newPreflightCmd() *cobra.Command {
 				args[1],
 				toolboxversion.TransitionPolicy{
 					Scheme:         toolboxversion.Scheme(strings.ToLower(strings.TrimSpace(scheme))),
-					AllowDowngrade: allowDowngrade,
 					AllowSame:      allowSame,
-					AllowUnordered: allowUnordered,
 				},
 			)
 			if err != nil {
@@ -63,18 +59,7 @@ func newPreflightCmd() *cobra.Command {
 		false,
 		"accept an explicitly requested same-version transition",
 	)
-	command.Flags().BoolVar(
-		&allowDowngrade,
-		"allow-downgrade",
-		false,
-		"accept a downgrade during this non-destructive check",
-	)
-	command.Flags().BoolVar(
-		&allowUnordered,
-		"allow-unordered-version",
-		false,
-		"accept unequal opaque versions whose order cannot be proven",
-	)
+
 
 	return command
 }
