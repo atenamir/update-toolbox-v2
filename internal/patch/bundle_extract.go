@@ -107,6 +107,10 @@ func ExtractVerifiedMultiComponentPackage(
 		return empty, fmt.Errorf("bundle identity mismatch")
 	}
 
+	if manifest.Target != nil {
+  if err:=manifest.Target.Validate();err!=nil{return empty,fmt.Errorf("invalid bundle target: %w",err)}
+ }
+
 	changes, err := GetChangedComponents(releases)
 	if err != nil {
 		return empty, fmt.Errorf("detect component changes: %w", err)
@@ -258,6 +262,9 @@ func ExtractVerifiedMultiComponentPackage(
 			)
 		}
 
+		if !bundleAndComponentTargetEqual(manifest.Target,inner.Target) {
+    return empty,fmt.Errorf("component target differs from bundle for %q",component.Name)
+   }
 		if inner.FromVersion != component.FromVersion ||
 			inner.ToVersion != component.ToVersion {
 			return empty, fmt.Errorf(
