@@ -1,0 +1,59 @@
+package api
+
+import (
+ "crypto/subtle"
+ "encoding/json"
+ "fmt"
+ "io"
+ "net/http"
+ "strings"
+
+ "github.com/atenamir/update-toolbox-v2/internal/application"
+)
+
+// NewHandler exposes a deliberately read-only V2 API. A bearer token is
+// mandatory even when served on loopback. A later update API must use the
+// very same application service and require separate authorization.
+func NewHandler(service application.Service, token string)(http.Handler,error){
+ if strings.TrimSpace(token)==""{return nil,fmt.Errorf("nonempty API bearer token is required")}
+ mux:=http.NewServeMux()
+ authenticate:=func(w http.ResponseWriter,r *http.Request)bool{
+  provided:=strings.TrimPrefix(r.Header.Get("Authorization"),"Bearer ")
+  if provided==r.Header.Get("Authorization") || subtle.ConstantTimeCompare([]byte(provided),[]byte(token))!=1 {
+   w.Header().Set("WWW-Authenticate","Bearer")
+   http.Error(w,"unauthorized",http.StatusUnauthorized)
+   return false
+  }
+  return true
+ }
+ mux.HandleFunc("GET /v1/health",func(w http.ResponseWriter,r *http.Request){
+  if !authenticate(w,r){return}
+  w.Header().Set("Content-Type","application/json")
+  _,_=io.WriteString(w,`{"status":"ok","mode":"read-only"}`)
+ })
+ mux.HandleFunc("POST /v1/preflight",func(w http.ResponseWriter,r *http.Request){
+  if !authenticate(w,r){return}
+  r.Body=http.MaxBytesReader(w,r.Body,64<<10)
+  defer r.Body.Close()
+  decoder:=json.NewDecoder(r.Body)
+  decoder.DisallowUnknownFields()
+  var request application.PreflightRequest
+  if err:=decoder.Decode(&request);err!=nil{
+   http.Error(w,"invalid request",http.StatusBadRequest)
+   return
+  }
+  var trailing any
+  if err:=decoder.Decode(&trailing);err!=io.EOF{
+   http.Error(w,"unexpected trailing JSON",http.StatusBadRequest)
+   return
+  }
+  result,err:=service.Preflight(r.Context(),request)
+  if err!=nil{
+   http.Error(w,err.Error(),http.StatusUnprocessableEntity)
+   return
+  }
+  w.Header().Set("Content-Type","application/json")
+  _=json.NewEncoder(w).Encode(result)
+ })
+ return mux,nil
+}
