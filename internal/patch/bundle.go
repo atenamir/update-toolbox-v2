@@ -203,7 +203,7 @@ func writeBundle(out *os.File, packageJSON, bundleJSON []byte, manifest BundleMa
 	return gz.Close()
 }
 
-// VerifyMultiComponentPackage checks bundle metadata and the SHA256 of embedded archives.
+// VerifyMultiComponentPackage validates the outer bundle and every embedded patch,\n// including hashes, version transitions, file manifests, and OS targets.
 func VerifyMultiComponentPackage(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -279,12 +279,41 @@ func VerifyMultiComponentPackage(path string) error {
 		if hdr.Name != component.Archive || hdr.Typeflag != tar.TypeReg || hdr.Size != component.Size {
 			return fmt.Errorf("unexpected component entry %q", hdr.Name)
 		}
-		hasher := sha256.New()
-		if _, err := io.CopyN(hasher, tr, component.Size); err != nil {
-			return err
+		// Copy the exact embedded bytes into a private file. The nested patch
+		// verifier must examine these bytes, not a separately supplied path.
+		// Size is capped by the bundle metadata checks above.
+		tmp, err := os.CreateTemp("", "toolbox-verify-component-*.tar.gz")
+		if err != nil {
+			return fmt.Errorf("stage component %q for verification: %w", component.Name, err)
 		}
-		if hex.EncodeToString(hasher.Sum(nil)) != component.SHA256 {
-			return fmt.Errorf("component hash mismatch for %q", component.Name)
+		tmpPath := tmp.Name()
+		verifyErr := func() error {
+			defer os.Remove(tmpPath)
+			hasher := sha256.New()
+			if _, err := io.CopyN(io.MultiWriter(tmp, hasher), tr, component.Size); err != nil {
+				_ = tmp.Close()
+				return fmt.Errorf("read component %q: %w", component.Name, err)
+			}
+			if err := tmp.Close(); err != nil {
+				return fmt.Errorf("close staged component %q: %w", component.Name, err)
+			}
+			if hex.EncodeToString(hasher.Sum(nil)) != component.SHA256 {
+				return fmt.Errorf("component hash mismatch for %q", component.Name)
+			}
+			inner, err := ReadVerifiedPatchManifest(tmpPath)
+			if err != nil {
+				return fmt.Errorf("invalid nested patch for %q: %w", component.Name, err)
+			}
+			if inner.FromVersion != component.FromVersion || inner.ToVersion != component.ToVersion {
+				return fmt.Errorf("nested patch version mismatch for %q", component.Name)
+			}
+			if !bundleAndComponentTargetEqual(manifest.Target, inner.Target) {
+				return fmt.Errorf("nested patch target mismatch for %q", component.Name)
+			}
+			return nil
+		}()
+		if verifyErr != nil {
+			return verifyErr
 		}
 	}
 	if _, err := tr.Next(); err != io.EOF {
