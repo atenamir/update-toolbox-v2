@@ -19,3 +19,19 @@
 go test ./internal/runtimeconfig
 go test -race ./...  # on supported Go platform with cgo configured
 ```
+
+## Linux distro families (initial supported detection)
+
+The host probe reads `/etc/os-release` (fallback: `/usr/lib/os-release`) without running shell commands. It records `ID`, `VERSION_ID`, and maps `ID` / `ID_LIKE` to a family:
+
+| family | examples |
+| --- | --- |
+| debian | Ubuntu, Debian, Linux Mint |
+| rhel | RHEL, Rocky Linux, AlmaLinux, Oracle Linux, Fedora, CentOS |
+| suse | SLES, openSUSE |
+| alpine | Alpine Linux |
+| arch | Arch Linux, Manjaro |
+
+Use `target.family` when a patch is genuinely portable across distributions in a family; use `target.distro` for distribution-specific builds. Exact distro constraints are never silently widened to family constraints. The `config check-host` Cobra command compares the configured target to the local host without installing anything.
+
+**Not implemented yet:** the patch/bundle manifest does not carry target OS/arch/family/distro; the installation path does not yet invoke `Compatible()`; no Linux distribution adapters, automated package managers, or customer-specific workflows are connected. This is classification and validation groundwork, not a claim that V2 can install on all Linux systems.
