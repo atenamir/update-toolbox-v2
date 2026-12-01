@@ -35,3 +35,9 @@ The host probe reads `/etc/os-release` (fallback: `/usr/lib/os-release`) without
 Use `target.family` when a patch is genuinely portable across distributions in a family; use `target.distro` for distribution-specific builds. Exact distro constraints are never silently widened to family constraints. The `config check-host` Cobra command compares the configured target to the local host without installing anything.
 
 **Not implemented yet:** the patch/bundle manifest does not carry target OS/arch/family/distro; the installation path does not yet invoke `Compatible()`; no Linux distribution adapters, automated package managers, or customer-specific workflows are connected. This is classification and validation groundwork, not a claim that V2 can install on all Linux systems.
+
+## OS-targeted single-component patch (implemented in this PR, lab mode)
+
+`PatchManifest.target` is an optional `{os, arch, family, distro}` record. `patch create --config examples/runtime.linux.json` or `TOOLBOX_CONFIG=...` binds the selected target into the archive. `ReadVerifiedPatchManifest` validates that target and `ApplyPatchToCopy` checks the current machine's OS/architecture/family/distribution **before copying installation data**. This only enforces patch targeting on the **single-component lab apply path**.
+
+Legacy manifests with no target still validate so existing tests and development fixtures do not break. They MUST NOT be accepted by a future customer production installer. Multi-component bundle targeting, API, production install, and Linux adapters remain TODO. The CLI builder does not inspect a remote machine; target metadata reflects the explicitly selected configuration.
