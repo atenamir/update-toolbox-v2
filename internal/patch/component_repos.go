@@ -109,6 +109,15 @@ func BuildComponentRepositoryPlan(
 			)
 		}
 
+		// Prove the target commit descends from the source commit.
+  // Tag names alone cannot prove upgrade ordering (e.g. release-a/release-b).
+  if fromCommit==toCommit {return nil,fmt.Errorf("component %q tags resolve to same commit",change.Name)}
+  ancestry:=exec.Command("git","merge-base","--is-ancestor",fromCommit,toCommit)
+  ancestry.Dir=absolutePath
+  if output,err:=ancestry.CombinedOutput();err!=nil{
+   return nil,fmt.Errorf("component %q target is not a proven descendant of source: %s: %w",change.Name,strings.TrimSpace(string(output)),err)
+  }
+
 		plans = append(plans, ComponentRepositoryPlan{
 			Name:       change.Name,
 			RepoPath:   absolutePath,
