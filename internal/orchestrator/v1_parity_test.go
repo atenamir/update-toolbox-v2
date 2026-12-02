@@ -60,3 +60,14 @@ func TestV1StageNamesForRemainingComponents(t *testing.T) {
 		}
 	}
 }
+
+func TestV1CommandCoverageFailsClosedOnMissingStages(t *testing.T){
+ partial:=CheckV1Coverage("baadbaan",[]string{"baadbaan.composer-autoload","baadbaan.database-migrate"})
+ if partial.Complete || len(partial.Missing)!=13{
+  t.Fatalf("incomplete V1 commands incorrectly accepted: %+v",partial)
+ }
+ all:=CheckV1Coverage("baadbaan",partial.Required)
+ if !all.Complete || len(all.Missing)!=0{t.Fatalf("complete V1 command names rejected: %+v",all)}
+ unknown:=CheckV1Coverage("not-real",nil)
+ if unknown.Complete{t.Fatal("unknown component incorrectly accepted")}
+}
