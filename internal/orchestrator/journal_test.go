@@ -26,9 +26,9 @@ func TestJournalRoundTripAcrossInstances(t *testing.T){
  if err!=nil{t.Fatal(err)}
  manager,err:=NewStateManager(testExecutionPlan())
  if err!=nil{t.Fatal(err)}
- if err:=journal.Save(id,manager.Snapshot());err!=nil{t.Fatal(err)}
+ if err:=journal.Save(lock,id,manager.Snapshot());err!=nil{t.Fatal(err)}
  if err:=manager.StartStep(1);err!=nil{t.Fatal(err)}
- if err:=journal.Save(id,manager.Snapshot());err!=nil{t.Fatal(err)}
+ if err:=journal.Save(lock,id,manager.Snapshot());err!=nil{t.Fatal(err)}
  reopened,err:=OpenJournal(journal.dir)
  if err!=nil{t.Fatal(err)}
  actualID,state,err:=reopened.Load()
@@ -62,7 +62,7 @@ func TestJournalFailureAndCompletion(t *testing.T){
     }
     if err:=manager.SucceedStep(i);err!=nil{t.Fatal(err)}
    }
-   if err:=j.Save(id,manager.Snapshot());err!=nil{t.Fatal(err)}
+   if err:=j.Save(lock,id,manager.Snapshot());err!=nil{t.Fatal(err)}
    _,stored,err:=j.Load()
    if err!=nil{t.Fatal(err)}
    if stored.Status!=manager.Snapshot().Status{t.Fatal("mismatched final status")}
@@ -92,7 +92,8 @@ func TestJournalRejectsInvalidSnapshotAndOperationID(t *testing.T){
  if err!=nil{t.Fatal(err)}
  snapshot:=manager.Snapshot()
  snapshot.Steps[0].Status=StatusSucceeded
- if err:=journal.Save(id,snapshot);err==nil{t.Fatal("invalid transition accepted")}
+ if err:=journal.Save(lock,id,snapshot);err==nil{t.Fatal("invalid transition accepted")}
+ if err:=journal.Save(nil,id,manager.Snapshot());err==nil{t.Fatal("missing lock accepted")}
 }
 
 func TestOperationLockExclusiveAndReusable(t *testing.T){
