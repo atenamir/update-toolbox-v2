@@ -1,0 +1,40 @@
+name: Go safety checks
+
+on:
+  push:
+    branches:
+      - feature/runtime-config-platform-foundation
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: gofmt
+        shell: bash
+        run: |
+          files=$(gofmt -l cmd internal main.go)
+          if [ -n "$files" ]; then
+            echo "Unformatted Go files:"
+            echo "$files"
+            exit 1
+          fi
+      - name: Unit tests
+        run: go test -count=1 ./...
+      - name: Static vet
+        run: go vet ./...
+      - name: Race detector on Linux
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./internal/orchestrator ./internal/workflow ./internal/runtimeconfig ./internal/servicebackup ./internal/application ./internal/api
