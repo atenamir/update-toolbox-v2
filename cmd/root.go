@@ -21,6 +21,7 @@ from failed update operations.`,
 	rootCmd.AddCommand(newConfigCmd())
 	rootCmd.AddCommand(newPatchCmd())
  rootCmd.AddCommand(newServeCmd())
+ rootCmd.AddCommand(newWorkflowCmd())
 	return rootCmd
 }
 
