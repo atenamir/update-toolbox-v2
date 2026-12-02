@@ -3,11 +3,11 @@ package api
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
- "errors"
- "os"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
@@ -78,27 +78,39 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 		if err := cfg.Validate(); err != nil {
 			return nil, fmt.Errorf("invalid API workflow configuration: %w", err)
 		}
-		mux.HandleFunc("GET /v1/operations/current",func(w http.ResponseWriter,r *http.Request){
-   if !authenticate(w,r){return}
-   record,err:=application.CurrentOperation(*cfg)
-   if err!=nil{
-    if errors.Is(err,os.ErrNotExist){http.Error(w,"no current operation",http.StatusNotFound);return}
-    http.Error(w,"operation state unavailable",http.StatusServiceUnavailable);return
-   }
-   w.Header().Set("Content-Type","application/json")
-   _=json.NewEncoder(w).Encode(record)
-  })
-  mux.HandleFunc("GET /v1/operations/history/{id}",func(w http.ResponseWriter,r *http.Request){
-   if !authenticate(w,r){return}
-   record,err:=application.CompletedOperation(*cfg,r.PathValue("id"))
-   if err!=nil{
-    if errors.Is(err,os.ErrNotExist){http.Error(w,"operation not found",http.StatusNotFound);return}
-    http.Error(w,"operation history unavailable",http.StatusUnprocessableEntity);return
-   }
-   w.Header().Set("Content-Type","application/json")
-   _=json.NewEncoder(w).Encode(record)
-  })
-  mux.HandleFunc("POST /v1/workflow/plan", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("GET /v1/operations/current", func(w http.ResponseWriter, r *http.Request) {
+			if !authenticate(w, r) {
+				return
+			}
+			record, err := application.CurrentOperation(*cfg)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					http.Error(w, "no current operation", http.StatusNotFound)
+					return
+				}
+				http.Error(w, "operation state unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(record)
+		})
+		mux.HandleFunc("GET /v1/operations/history/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if !authenticate(w, r) {
+				return
+			}
+			record, err := application.CompletedOperation(*cfg, r.PathValue("id"))
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					http.Error(w, "operation not found", http.StatusNotFound)
+					return
+				}
+				http.Error(w, "operation history unavailable", http.StatusUnprocessableEntity)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(record)
+		})
+		mux.HandleFunc("POST /v1/workflow/plan", func(w http.ResponseWriter, r *http.Request) {
 			if !authenticate(w, r) {
 				return
 			}
