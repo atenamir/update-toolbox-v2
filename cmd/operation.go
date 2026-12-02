@@ -70,9 +70,9 @@ func newOperationCmd() *cobra.Command {
 	root.AddCommand(recover)
 	var confirmed bool
 	reconcile := &cobra.Command{
-		Use: "reconcile-staging <operation-id>",
+		Use:   "reconcile-staging <operation-id>",
 		Short: "Archive a compensated staging failure after independent health verification",
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !confirmed {
 				return errors.New("--ack-recovered required: independently verify restored files, database and service health")
