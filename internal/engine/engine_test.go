@@ -1,78 +1,99 @@
 package engine
 
 import (
- "context"
- "errors"
- "os"
- "path/filepath"
- "testing"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
 
- "github.com/atenamir/update-toolbox-v2/internal/orchestrator"
+	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 )
 
-type fakeRunner struct{
- steps []int
- failAt int
+type fakeRunner struct {
+	steps  []int
+	failAt int
 }
-func (r *fakeRunner)RunStep(_ context.Context,s orchestrator.Step)error{
- r.steps=append(r.steps,s.Number)
- if s.Number==r.failAt{return errors.New("sensitive-secret-should-not-enter-journal")}
- return nil
+
+func (r *fakeRunner) RunStep(_ context.Context, s orchestrator.Step) error {
+	r.steps = append(r.steps, s.Number)
+	if s.Number == r.failAt {
+		return errors.New("sensitive-secret-should-not-enter-journal")
+	}
+	return nil
 }
-func plan()orchestrator.ExecutionPlan{
- return orchestrator.ExecutionPlan{FromVersion:"v1.0.0",ToVersion:"v1.1.0",Steps:[]orchestrator.Step{
-  {Number:1,Component:"baadbaan",Action:orchestrator.ActionPreflight},
-  {Number:2,Component:"baadbaan",Action:orchestrator.ActionBackup},
-  {Number:3,Component:"baadbaan",Action:orchestrator.ActionApply},
-  {Number:4,Component:"baadbaan",Action:orchestrator.ActionVerify},
- }}
+func plan() orchestrator.ExecutionPlan {
+	return orchestrator.ExecutionPlan{FromVersion: "v1.0.0", ToVersion: "v1.1.0", Steps: []orchestrator.Step{
+		{Number: 1, Component: "baadbaan", Action: orchestrator.ActionPreflight},
+		{Number: 2, Component: "baadbaan", Action: orchestrator.ActionBackup},
+		{Number: 3, Component: "baadbaan", Action: orchestrator.ActionApply},
+		{Number: 4, Component: "baadbaan", Action: orchestrator.ActionVerify},
+	}}
 }
-func journal(t *testing.T)*orchestrator.Journal{
- t.Helper()
- dir:=filepath.Join(t.TempDir(),"state")
- if err:=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}
- j,err:=orchestrator.OpenJournal(dir)
- if err!=nil{t.Fatal(err)}
- return j
+func journal(t *testing.T) *orchestrator.Journal {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	j, err := orchestrator.OpenJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
 }
-func TestExecutionPersistsAllCompletedSteps(t *testing.T){
- j:=journal(t)
- runner:=&fakeRunner{}
- result,err:=ExecuteVerifiedPlan(context.Background(),j,plan(),runner)
- if err!=nil{t.Fatal(err)}
- if result.State.Status!=orchestrator.ExecutionSucceeded || len(runner.steps)!=4{
-  t.Fatalf("unexpected result %+v, steps %v",result,runner.steps)
- }
- id,stored,err:=j.Load()
- if err!=nil{t.Fatal(err)}
- if id!=result.OperationID || stored.Status!=orchestrator.ExecutionSucceeded{
-  t.Fatalf("journal lost successful execution: %s %+v",id,stored)
- }
- // A new execution never clobbers the previous journal automatically.
- if _,err:=ExecuteVerifiedPlan(context.Background(),j,plan(),&fakeRunner{});err==nil{
-  t.Fatal("previous execution journal must block a second run")
- }
+func TestExecutionPersistsAllCompletedSteps(t *testing.T) {
+	j := journal(t)
+	runner := &fakeRunner{}
+	result, err := ExecuteVerifiedPlan(context.Background(), j, plan(), runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State.Status != orchestrator.ExecutionSucceeded || len(runner.steps) != 4 {
+		t.Fatalf("unexpected result %+v, steps %v", result, runner.steps)
+	}
+	id, stored, err := j.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != result.OperationID || stored.Status != orchestrator.ExecutionSucceeded {
+		t.Fatalf("journal lost successful execution: %s %+v", id, stored)
+	}
+	// A new execution never clobbers the previous journal automatically.
+	if _, err := ExecuteVerifiedPlan(context.Background(), j, plan(), &fakeRunner{}); err == nil {
+		t.Fatal("previous execution journal must block a second run")
+	}
 }
-func TestExecutionPersistsFailureWithoutSecret(t *testing.T){
- j:=journal(t)
- runner:=&fakeRunner{failAt:3}
- result,err:=ExecuteVerifiedPlan(context.Background(),j,plan(),runner)
- if err==nil{t.Fatal("expected failure")}
- if result.State.Status!=orchestrator.ExecutionFailed{t.Fatalf("expected failed, got %+v",result.State)}
- _,stored,err:=j.Load()
- if err!=nil{t.Fatal(err)}
- if stored.Steps[2].Status!=orchestrator.StatusFailed{t.Fatal("failed step missing")}
- if stored.Steps[2].Error!="step execution failed; consult protected service logs"{
-  t.Fatalf("sensitive runner output leaked into journal: %q",stored.Steps[2].Error)
- }
- if len(runner.steps)!=3{t.Fatalf("should stop on failing step: %v",runner.steps)}
+func TestExecutionPersistsFailureWithoutSecret(t *testing.T) {
+	j := journal(t)
+	runner := &fakeRunner{failAt: 3}
+	result, err := ExecuteVerifiedPlan(context.Background(), j, plan(), runner)
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	if result.State.Status != orchestrator.ExecutionFailed {
+		t.Fatalf("expected failed, got %+v", result.State)
+	}
+	_, stored, err := j.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Steps[2].Status != orchestrator.StatusFailed {
+		t.Fatal("failed step missing")
+	}
+	if stored.Steps[2].Error != "step execution failed; consult protected service logs" {
+		t.Fatalf("sensitive runner output leaked into journal: %q", stored.Steps[2].Error)
+	}
+	if len(runner.steps) != 3 {
+		t.Fatalf("should stop on failing step: %v", runner.steps)
+	}
 }
-func TestExecutionRejectsBadPlanAndDependencies(t *testing.T){
- j:=journal(t)
- if _,err:=ExecuteVerifiedPlan(context.Background(),j,orchestrator.ExecutionPlan{},&fakeRunner{});err==nil{
-  t.Fatal("invalid plan accepted")
- }
- if _,err:=ExecuteVerifiedPlan(context.Background(),j,plan(),nil);err==nil{
-  t.Fatal("missing runner accepted")
- }
+func TestExecutionRejectsBadPlanAndDependencies(t *testing.T) {
+	j := journal(t)
+	if _, err := ExecuteVerifiedPlan(context.Background(), j, orchestrator.ExecutionPlan{}, &fakeRunner{}); err == nil {
+		t.Fatal("invalid plan accepted")
+	}
+	if _, err := ExecuteVerifiedPlan(context.Background(), j, plan(), nil); err == nil {
+		t.Fatal("missing runner accepted")
+	}
 }

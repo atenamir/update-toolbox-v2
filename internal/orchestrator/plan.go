@@ -22,7 +22,7 @@ const (
 type Step struct {
 	Number    int    `json:"number"`
 	Component string `json:"component,omitempty"`
- Command string `json:"command,omitempty"`
+	Command   string `json:"command,omitempty"`
 	Action    Action `json:"action"`
 }
 
