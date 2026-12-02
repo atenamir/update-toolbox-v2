@@ -19,6 +19,8 @@ type Config struct {
 	Target      Target              `json:"target"`
 	BackupDir   string              `json:"backup_dir"`
 	StateDir    string              `json:"state_dir,omitempty"`
+ BundleRoot string `json:"bundle_root,omitempty"`
+ VersionFiles map[string]string `json:"version_files,omitempty"`
 	MaxParallel int                 `json:"max_parallel"`
 	Commands    map[string]Command  `json:"commands,omitempty"`
 	Workflows   map[string][]string `json:"workflows,omitempty"`
@@ -95,6 +97,7 @@ func Load(path string) (Config, error) {
 		{"TOOLBOX_LINUX_FAMILY", &c.Target.Family},
 		{"TOOLBOX_BACKUP_DIR", &c.BackupDir},
 		{"TOOLBOX_STATE_DIR", &c.StateDir},
+  {"TOOLBOX_BUNDLE_ROOT", &c.BundleRoot},
 	} {
 		if value, ok := os.LookupEnv(item.name); ok {
 			*item.dest = value
@@ -175,6 +178,26 @@ func (c Config) Validate() error {
 			}
 		}
 	}
+ // Operator-approved API filesystem scope. These are resolved against
+ // a trusted local config and never supplied as executable commands by HTTP.
+ if c.BundleRoot!=""{
+  if c.Target.OS=="windows" {
+   if !filepath.IsAbs(c.BundleRoot){return fmt.Errorf("bundle_root must be absolute")}
+  }else if !path.IsAbs(c.BundleRoot) || strings.Contains(c.BundleRoot,"\\"){
+   return fmt.Errorf("bundle_root must be an absolute POSIX path")
+  }
+ }
+ for component,versionPath:=range c.VersionFiles{
+  switch component{
+  case "baadbaan","technical","docker","toolbox","discovery":
+  default:return fmt.Errorf("unknown version file component %q",component)
+  }
+  if c.Target.OS=="windows"{
+   if !filepath.IsAbs(versionPath){return fmt.Errorf("version file for %q must be absolute",component)}
+  }else if !path.IsAbs(versionPath) || strings.Contains(versionPath,"\\"){
+   return fmt.Errorf("version file for %q must be an absolute POSIX path",component)
+  }
+ }
 	// All Linux customer backups must stay under /tmp.
 	if c.Target.OS == "linux" && path.Clean(c.BackupDir) != "/tmp" {
 		return fmt.Errorf("Linux backup_dir must be /tmp")
