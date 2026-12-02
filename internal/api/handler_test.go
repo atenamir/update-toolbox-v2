@@ -84,11 +84,15 @@ func TestWorkflowAPIRequiresAuthAndRejectsBadJSON(t *testing.T) {
 
 func TestOperationHTTPStatusAndHistoryRequireAuthentication(t *testing.T) {
 	cfg := runtimeconfig.Default()
-	stateDir,err:=os.MkdirTemp(".",".toolbox-state-test-*")
- if err!=nil{t.Fatal(err)}
- t.Cleanup(func(){_ = os.RemoveAll(stateDir)})
- cfg.StateDir,err=filepath.Abs(stateDir)
- if err!=nil{t.Fatal(err)}
+	stateDir, err := os.MkdirTemp(".", ".toolbox-state-test-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(stateDir) })
+	cfg.StateDir, err = filepath.Abs(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler, err := NewHandlerWithConfig(application.Service{}, "a-test-token-with-sufficient-length", &cfg)
 	if err != nil {
 		t.Fatal(err)
