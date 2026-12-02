@@ -42,12 +42,14 @@ Linux Host
 | No Downgrade | `internal/version/version.go` | ممنوع حتی با `AllowDowngrade=true` |
 | Bundle SHA256 + Target + Installed Version Preflight | `internal/patch/`، `internal/application/` | تست‌های واحد + Preflight |
 | فایل Patch backup و Recovery copy | `internal/patch/` | آزمایشگاهی |
-| SQL + storage/app مشترک | `internal/servicebackup/` | Restore آزمایشی روی WSL پاس شده؛ نه Production |
+| SQL + storage/app مشترک | `internal/servicebackup/`، `CreateFromHostDocker` | WSL Native Restore پاس شده؛ Docker Host adapter با Fake Docker تست‌نویسی شده ولی تست نهایی جدید هنوز در انتظار است |
 | Journal + Lock پایدار | `internal/orchestrator/` | منطق و فایل‌ها؛ مسیر پیش‌فرض عملیاتی هنوز provision نشده |
 | Durable execution coordinator | `internal/engine/` | مبتنی بر interface؛ واقعی وصل نیست |
 | اجرای فرمان‌های JSON از CLI | `workflow run-lab` | فقط WSL lab، نیازمند backup و Preflight |
 | اجرا/rollback واقعی روی سرویس مشتری | پیاده‌سازی کامل نشده | **مسدود** |
 | اجرای API برای Apply واقعی | پیاده‌سازی نشده | **مسدود** |
+
+**Adapter جدید برای محیط Host:** `internal/runtimeconfig/services.go` یک Inventory مورد تأیید برای Compose File، مسیر واقعی `storage/app` و DB Service تعریف می‌کند. رمز دیتابیس در JSON ذخیره نمی‌شود و تنها نام متغیر محیطیِ رمز ثبت می‌شود. `service-backup-lab` فقط در WSL آزمایشی فعال است.
 
 **نکته امنیتی:** Hashهای داخل Artifact صحت داده را کنترل می‌کنند، اما جایگزین امضای Artifact و Provenance نیستند. Backup SQL هم به‌تنهایی تضمین Snapshot هماهنگ با فایل‌ها نیست.
 
