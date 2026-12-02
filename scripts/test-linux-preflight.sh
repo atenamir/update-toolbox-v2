@@ -119,7 +119,14 @@ TOOLBOX_API_TOKEN="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 export TOOLBOX_API_TOKEN
 # Use a dedicated loopback port; no customer API ports are modified.
 port="${TOOLBOX_LAB_PORT:-18089}"
-"$workdir/update-toolbox" serve --listen "127.0.0.1:$port" > "$workdir/server.log" 2>&1 &
+python3 - "$workdir" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+config = json.loads((root / "runtime.json").read_text())
+config.update(bundle_root=str(root), version_files={"baadbaan": str(root / "installed-version.txt")})
+(root / "api-runtime.json").write_text(json.dumps(config))
+PY
+"$workdir/update-toolbox" serve --config "$workdir/api-runtime.json" --listen "127.0.0.1:$port" > "$workdir/server.log" 2>&1 &
 server_pid="$!"
 ready=0
 for attempt in $(seq 1 50); do

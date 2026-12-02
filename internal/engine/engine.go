@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 )
@@ -17,6 +18,12 @@ import (
 // accept arbitrary untrusted shell strings. Real runners are not wired yet.
 type StepRunner interface {
 	RunStep(context.Context, orchestrator.Step) error
+}
+
+// FailureHandler performs compensation before the operation lock is released.
+// The journal remains failed/interrupted even when compensation succeeds.
+type FailureHandler interface {
+	RecoverFailure(context.Context) error
 }
 
 type Result struct {
@@ -77,6 +84,18 @@ func ExecuteVerifiedPlan(
 	}
 	if err := journal.Save(lock, id, manager.Snapshot()); err != nil {
 		return zero, err
+	}
+	if recovery, ok := runner.(FailureHandler); ok {
+		defer func() {
+			if resultErr == nil {
+				return
+			}
+			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute)
+			defer cancel()
+			if err := recovery.RecoverFailure(recoveryCtx); err != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("compensation failed: %w", err))
+			}
+		}()
 	}
 	for _, step := range plan.Steps {
 		if err := ctx.Err(); err != nil {

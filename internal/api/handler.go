@@ -80,6 +80,40 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 		if err := cfg.Validate(); err != nil {
 			return nil, fmt.Errorf("invalid API workflow configuration: %w", err)
 		}
+		if cfg.StagingExecution {
+			mux.HandleFunc("POST /v1/staging/update", func(w http.ResponseWriter, r *http.Request) {
+				if !authenticate(w, r) {
+					return
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+				defer r.Body.Close()
+				var request struct { BundlePath string `json:"bundle_path"` }
+				decoder := json.NewDecoder(r.Body)
+				decoder.DisallowUnknownFields()
+				if err := decoder.Decode(&request); err != nil {
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				var trailing any
+				if err := decoder.Decode(&trailing); err != io.EOF {
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				scoped, cleanup, err := snapshotPreflightScope(cfg, application.PreflightRequest{BundlePath: request.BundlePath})
+				if err != nil {
+					http.Error(w, "bundle outside approved inventory", http.StatusUnprocessableEntity)
+					return
+				}
+				defer cleanup()
+				result, err := service.RunStagingUpdate(r.Context(), *cfg, scoped.BundlePath)
+				if err != nil {
+					http.Error(w, "staging update failed; inspect operation state", http.StatusConflict)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(result.Result)
+			})
+		}
 		mux.HandleFunc("GET /v1/operations/current", func(w http.ResponseWriter, r *http.Request) {
 			if !authenticate(w, r) {
 				return

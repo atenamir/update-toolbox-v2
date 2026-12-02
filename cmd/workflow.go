@@ -53,5 +53,6 @@ func newWorkflowCmd() *cobra.Command {
 	_ = plan.MarkFlagRequired("component")
 	root.AddCommand(plan)
 	root.AddCommand(newWorkflowLabCmd())
+	root.AddCommand(newStagingUpdateCmd())
 	return root
 }

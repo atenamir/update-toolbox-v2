@@ -16,6 +16,8 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
+	StagingExecution bool `json:"staging_execution,omitempty"`
+
 	Target       Target                      `json:"target"`
 	BackupDir    string                      `json:"backup_dir"`
 	StateDir     string                      `json:"state_dir,omitempty"`
