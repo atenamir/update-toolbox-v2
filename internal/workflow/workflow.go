@@ -4,7 +4,6 @@ import (
  "context"
  "errors"
  "fmt"
- "os"
  "os/exec"
  "path/filepath"
  "strings"
@@ -76,7 +75,7 @@ func Run(ctx context.Context,plan Plan,onStep func(index int,phase string)error)
   cancel()
   if err!=nil{
    if timedOut{return fmt.Errorf("command %q timed out: %w",step.Name,err)}
-   return fmt.Errorf("command %q failed: %w (output: %s)",step.Name,err,stderr.String())
+   return fmt.Errorf("command %q failed: %w",step.Name,err)
   }
   if onStep!=nil {
    if err:=onStep(index,"succeeded");err!=nil{return err}
@@ -94,6 +93,3 @@ func (l *limitedOutput) Write(p []byte)(int,error){
  return len(p),nil
 }
 func (l *limitedOutput) String()string{return string(l.data)}
-
-// Avoid accidental import of os command execution into a CLI package.
-var _ = os.ErrNotExist
