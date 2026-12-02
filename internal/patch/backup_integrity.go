@@ -8,6 +8,7 @@ import (
  "io"
  "os"
  "path/filepath"
+ "strings"
 )
 
 // BackupIntegrityIndex checks the patch-level backup at rest.
@@ -66,45 +67,85 @@ func makeBackupIntegrityIndex(dir string, manifest PatchManifest) error {
  return closeErr
 }
 
-// VerifyBackupIntegrity rejects missing, tampered, or symlinked backup artifacts.
-// No installation files or databases are changed.
+// VerifyBackupIntegrity rejects missing or corrupted patch-level backup data.
+// Hashes detect corruption, not tampering by an attacker who can rewrite the index.
 func VerifyBackupIntegrity(dir string) error {
- if dir=="" || !filepath.IsAbs(dir){return fmt.Errorf("backup directory must be absolute")}
+ _,err:=readVerifiedBackupManifest(dir)
+ return err
+}
+
+const maxBackupIndexSize int64 = 16 << 20
+
+// readBackupRegularFile reads at most limit bytes from one non-symlink file.
+func readBackupRegularFile(root *os.Root, name string, limit int64) ([]byte,error) {
+ info,err:=root.Lstat(name)
+ if err!=nil{return nil,err}
+ if !info.Mode().IsRegular(){return nil,fmt.Errorf("%q must be a regular file",name)}
+ if info.Size()>limit{return nil,fmt.Errorf("%q exceeds size limit",name)}
+ file,err:=root.Open(name)
+ if err!=nil{return nil,err}
+ defer file.Close()
+ opened,err:=file.Stat()
+ if err!=nil{return nil,err}
+ if !opened.Mode().IsRegular(){return nil,fmt.Errorf("%q opened as non-regular file",name)}
+ data,err:=io.ReadAll(io.LimitReader(file,limit+1))
+ if err!=nil{return nil,err}
+ if int64(len(data))>limit{return nil,fmt.Errorf("%q exceeds size limit",name)}
+ return data,nil
+}
+
+// readVerifiedBackupManifest parses the exact manifest bytes whose digest is
+// checked, and returns those values to recovery without a second path read.
+// This does not make concurrently mutable backup files immutable; callers must
+// operate on exclusive, trusted snapshots before production use.
+func readVerifiedBackupManifest(dir string) (PatchManifest,error) {
+ var empty PatchManifest
+ if dir=="" || !filepath.IsAbs(dir){return empty,fmt.Errorf("backup directory must be absolute")}
  info,err:=os.Lstat(dir)
- if err!=nil{return fmt.Errorf("inspect backup directory: %w",err)}
- if !info.IsDir() || info.Mode()&os.ModeSymlink!=0{return fmt.Errorf("backup directory must be a real directory")}
+ if err!=nil{return empty,fmt.Errorf("inspect backup directory: %w",err)}
+ if !info.IsDir() || info.Mode()&os.ModeSymlink!=0{return empty,fmt.Errorf("backup directory must be a real directory")}
  root,err:=os.OpenRoot(dir)
- if err!=nil{return err}
+ if err!=nil{return empty,err}
  defer root.Close()
- indexData,err:=root.ReadFile("integrity.json")
- if err!=nil{return fmt.Errorf("read backup integrity index: %w",err)}
+ indexData,err:=readBackupRegularFile(root,"integrity.json",maxBackupIndexSize)
+ if err!=nil{return empty,fmt.Errorf("read backup index: %w",err)}
  var index BackupIntegrityIndex
- if err:=json.Unmarshal(indexData,&index);err!=nil{return fmt.Errorf("decode backup index: %w",err)}
- if index.FormatVersion!=1{return fmt.Errorf("unsupported backup integrity format %d",index.FormatVersion)}
- manifestData,err:=root.ReadFile("manifest.json")
- if err!=nil{return fmt.Errorf("read backup manifest: %w",err)}
- manifestHash,_,err:=backupFileDigest(root,"manifest.json")
- if err!=nil{return err}
- if index.ManifestSHA256!=manifestHash{return fmt.Errorf("backup manifest integrity mismatch")}
+ if err:=json.Unmarshal(indexData,&index);err!=nil{return empty,fmt.Errorf("decode backup index: %w",err)}
+ if index.FormatVersion!=1{return empty,fmt.Errorf("unsupported backup integrity format %d",index.FormatVersion)}
+ manifestData,err:=readBackupRegularFile(root,"manifest.json",maxManifestSize)
+ if err!=nil{return empty,fmt.Errorf("read backup manifest: %w",err)}
+ digest:=sha256.Sum256(manifestData)
+ if index.ManifestSHA256!=hex.EncodeToString(digest[:]) {
+  return empty,fmt.Errorf("backup manifest integrity mismatch")
+ }
  var manifest PatchManifest
- if err:=json.Unmarshal(manifestData,&manifest);err!=nil{return fmt.Errorf("decode backup manifest: %w",err)}
- if err:=ValidatePatchManifest(manifest);err!=nil{return fmt.Errorf("validate backup manifest: %w",err)}
- expected:=make(map[string]bool)
- for _,file:=range manifest.Files {
+ if err:=json.Unmarshal(manifestData,&manifest);err!=nil{return empty,fmt.Errorf("decode backup manifest: %w",err)}
+ if err:=ValidatePatchManifest(manifest);err!=nil{return empty,fmt.Errorf("validate backup manifest: %w",err)}
+ expected:=make(map[string]bool,len(manifest.Files))
+ for _,file:=range manifest.Files{
   if file.Status=="M" || file.Status=="D"{expected[file.Path]=true}
  }
- if len(index.Files)!=len(expected){return fmt.Errorf("backup index file count mismatch")}
- seen:=make(map[string]bool)
+ if len(index.Files)!=len(expected){return empty,fmt.Errorf("backup index file count mismatch")}
+ seen:=make(map[string]bool,len(index.Files))
  for _,entry:=range index.Files{
-  if !expected[entry.Path] || seen[entry.Path]{return fmt.Errorf("unexpected or repeated backup index path %q",entry.Path)}
+  if !expected[entry.Path] || seen[entry.Path]{
+   return empty,fmt.Errorf("unexpected or repeated backup index path %q",entry.Path)
+  }
   seen[entry.Path]=true
+  if len(entry.SHA256)!=64 || entry.SHA256!=strings.ToLower(entry.SHA256) {
+   return empty,fmt.Errorf("invalid backup SHA256 for %q",entry.Path)
+  }
+  if decoded,err:=hex.DecodeString(entry.SHA256);err!=nil || len(decoded)!=sha256.Size{
+   return empty,fmt.Errorf("invalid backup SHA256 for %q",entry.Path)
+  }
+  if entry.Size<0{return empty,fmt.Errorf("invalid backup size for %q",entry.Path)}
   rel,err:=filepath.Localize(entry.Path)
-  if err!=nil{return err}
-  digest,size,err:=backupFileDigest(root,filepath.Join("files",rel))
-  if err!=nil{return fmt.Errorf("inspect backup %q: %w",entry.Path,err)}
-  if digest!=entry.SHA256 || size!=entry.Size {
-   return fmt.Errorf("backup integrity mismatch for %q",entry.Path)
+  if err!=nil{return empty,err}
+  actual,size,err:=backupFileDigest(root,filepath.Join("files",rel))
+  if err!=nil{return empty,fmt.Errorf("inspect backup %q: %w",entry.Path,err)}
+  if actual!=entry.SHA256 || size!=entry.Size {
+   return empty,fmt.Errorf("backup integrity mismatch for %q",entry.Path)
   }
  }
- return nil
+ return manifest,nil
 }
