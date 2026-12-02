@@ -1,0 +1,99 @@
+package workflow
+
+import (
+ "context"
+ "errors"
+ "fmt"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "strings"
+ "time"
+
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+)
+
+type Step struct {
+ Name string `json:"name"`
+ Executable string `json:"executable"`
+ Args []string `json:"args"`
+ TimeoutSeconds int `json:"timeout_seconds"`
+}
+type Plan struct {
+ Component string `json:"component"`
+ Steps []Step `json:"steps"`
+}
+
+// BuildPlan resolves an allowlisted component's ordered commands from an
+// operator-supplied JSON file. No shell interpolation and no commands run.
+func BuildPlan(config runtimeconfig.Config,component string)(Plan,error){
+ if err:=config.Validate();err!=nil{return Plan{},err}
+ names,ok:=config.Workflows[component]
+ if !ok{return Plan{},fmt.Errorf("no configured workflow for %q",component)}
+ plan:=Plan{Component:component,Steps:make([]Step,0,len(names))}
+ for _,name:=range names{
+  command:=config.Commands[name]
+  if strings.TrimSpace(command.Executable)=="" {
+   return Plan{},fmt.Errorf("missing executable for %q",name)
+  }
+  if !filepath.IsAbs(command.Executable){
+   return Plan{},fmt.Errorf("command %q must use an absolute executable path",name)
+  }
+  for _,arg:=range command.Args{
+   if strings.ContainsRune(arg,0){return Plan{},fmt.Errorf("invalid argument for %q",name)}
+  }
+  timeout:=command.TimeoutSeconds
+  if timeout==0{timeout=120}
+  plan.Steps=append(plan.Steps,Step{
+   Name:name,Executable:command.Executable,
+   Args:append([]string(nil),command.Args...),TimeoutSeconds:timeout,
+  })
+ }
+ return plan,nil
+}
+
+// Run executes a reviewed workflow from trusted configuration. Callers must
+// have already authenticated their bundle, verified versions (no downgrade),
+// created a complete backup, and acquired a durable lock. Do not expose this
+// function to arbitrary HTTP requests or untrusted configuration.
+func Run(ctx context.Context,plan Plan,onStep func(index int,phase string)error)error{
+ if ctx==nil{return errors.New("context required")}
+ if len(plan.Steps)==0{return errors.New("empty execution plan")}
+ for index,step:=range plan.Steps{
+  if err:=ctx.Err();err!=nil{return err}
+  if onStep!=nil {
+   if err:=onStep(index,"starting");err!=nil{return err}
+  }
+  stepCtx,cancel:=context.WithTimeout(ctx,time.Duration(step.TimeoutSeconds)*time.Second)
+  command:=exec.CommandContext(stepCtx,step.Executable,step.Args...)
+  // Avoid accidentally executing with inherited shell code; all args
+  // are explicit and sourced from a trusted local configuration.
+  var stderr limitedOutput
+  command.Stderr=&stderr
+  command.Stdout=&stderr
+  err:=command.Run()
+  timedOut:=errors.Is(stepCtx.Err(),context.DeadlineExceeded)
+  cancel()
+  if err!=nil{
+   if timedOut{return fmt.Errorf("command %q timed out: %w",step.Name,err)}
+   return fmt.Errorf("command %q failed: %w (output: %s)",step.Name,err,stderr.String())
+  }
+  if onStep!=nil {
+   if err:=onStep(index,"succeeded");err!=nil{return err}
+  }
+ }
+ return nil
+}
+
+type limitedOutput struct {data []byte}
+func (l *limitedOutput) Write(p []byte)(int,error){
+ const limit=1024
+ room:=limit-len(l.data)
+ if room>len(p){room=len(p)}
+ if room>0{l.data=append(l.data,p[:room]...)}
+ return len(p),nil
+}
+func (l *limitedOutput) String()string{return string(l.data)}
+
+// Avoid accidental import of os command execution into a CLI package.
+var _ = os.ErrNotExist
