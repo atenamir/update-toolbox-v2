@@ -3,6 +3,8 @@ package patch
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,59 +18,78 @@ import (
 // It is intended for inspection; real installers must use an immutable snapshot
 // to avoid a file replacement between this check and the actual installation.
 func ReadVerifiedBundleManifest(bundlePath string) (BundleManifest, error) {
+	bundle, _, err := ReadVerifiedBundleIdentity(bundlePath)
+	return bundle, err
+}
+
+// ReadVerifiedBundleIdentity returns the manifest and SHA256 of the same verified private snapshot.
+func ReadVerifiedBundleIdentity(bundlePath string) (BundleManifest, string, error) {
 	// Verify and inspect the same private bundle bytes. Never verify one
 	// mutable path and parse a separate reread of that path.
 	workdir, err := os.MkdirTemp("", "toolbox-bundle-inspection-*")
 	if err != nil {
-		return BundleManifest{}, err
+		return BundleManifest{}, "", err
 	}
 	defer os.RemoveAll(workdir)
 	snapshot := filepath.Join(workdir, "verified-bundle.tar.gz")
 	if err := copyBundleForInspection(bundlePath, snapshot); err != nil {
-		return BundleManifest{}, fmt.Errorf("capture bundle for inspection: %w", err)
+		return BundleManifest{}, "", fmt.Errorf("capture bundle for inspection: %w", err)
 	}
 	if err := VerifyMultiComponentPackage(snapshot); err != nil {
-		return BundleManifest{}, fmt.Errorf("verify bundle snapshot: %w", err)
+		return BundleManifest{}, "", fmt.Errorf("verify bundle snapshot: %w", err)
 	}
 	file, err := os.Open(snapshot)
 	if err != nil {
-		return BundleManifest{}, err
+		return BundleManifest{}, "", err
 	}
 	defer file.Close()
 	gz, err := gzip.NewReader(file)
 	if err != nil {
-		return BundleManifest{}, err
+		return BundleManifest{}, "", err
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
 	if _, err := readBundleMetadata(tr, "package.json"); err != nil {
-		return BundleManifest{}, err
+		return BundleManifest{}, "", err
 	}
 	data, err := readBundleMetadata(tr, "bundle-manifest.json")
 	if err != nil {
-		return BundleManifest{}, err
+		return BundleManifest{}, "", err
 	}
 	var bundle BundleManifest
 	if err := json.Unmarshal(data, &bundle); err != nil {
-		return BundleManifest{}, err
+		return BundleManifest{}, "", err
 	}
-	return bundle, nil
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return BundleManifest{}, "", err
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return BundleManifest{}, "", err
+	}
+	return bundle, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // CheckVerifiedBundleTarget checks an explicitly declared customer target;
 // legacy bundles without a target are rejected for this customer-facing check.
 func CheckVerifiedBundleTarget(bundlePath string, host runtimeconfig.Host) (BundleManifest, error) {
-	bundle, err := ReadVerifiedBundleManifest(bundlePath)
+	bundle, _, err := CheckVerifiedBundleTargetIdentity(bundlePath, host)
+	return bundle, err
+}
+
+// CheckVerifiedBundleTargetIdentity binds target validation to the verified snapshot digest.
+func CheckVerifiedBundleTargetIdentity(bundlePath string, host runtimeconfig.Host) (BundleManifest, string, error) {
+	bundle, digest, err := ReadVerifiedBundleIdentity(bundlePath)
 	if err != nil {
-		return BundleManifest{}, err
+		return BundleManifest{}, "", err
 	}
 	if bundle.Target == nil {
-		return BundleManifest{}, fmt.Errorf("bundle has no OS target; legacy lab-only archive")
+		return BundleManifest{}, "", fmt.Errorf("bundle has no OS target; legacy lab-only archive")
 	}
 	if err := runtimeconfig.Compatible(*bundle.Target, host); err != nil {
-		return BundleManifest{}, fmt.Errorf("incompatible bundle target: %w", err)
+		return BundleManifest{}, "", fmt.Errorf("incompatible bundle target: %w", err)
 	}
-	return bundle, nil
+	return bundle, digest, nil
 }
 
 // copyBundleForInspection bounds memory and refuses links/special entries.

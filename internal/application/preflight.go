@@ -21,6 +21,8 @@ type PreflightRequest struct {
 }
 
 type PreflightResult struct {
+	ArtifactSHA256 string `json:"artifact_sha256"`
+
 	Allowed     bool                       `json:"allowed"`
 	Target      runtimeconfig.Target       `json:"target"`
 	Host        runtimeconfig.Host         `json:"host"`
@@ -56,7 +58,7 @@ func (s Service) Preflight(ctx context.Context, request PreflightRequest) (Prefl
 	}
 	host := detect()
 	// Fail closed on old packages without an explicit Linux OS target.
-	bundle, err := patch.CheckVerifiedBundleTarget(request.BundlePath, host)
+	bundle, digest, err := patch.CheckVerifiedBundleTargetIdentity(request.BundlePath, host)
 	if err != nil {
 		return empty, fmt.Errorf("verify bundle and target: %w", err)
 	}
@@ -110,7 +112,7 @@ func (s Service) Preflight(ctx context.Context, request PreflightRequest) (Prefl
 		return empty, fmt.Errorf("build V1 stage parity plan: %w", err)
 	}
 	return PreflightResult{
-		Allowed: true, Target: *bundle.Target, Host: host,
+		ArtifactSHA256: digest, Allowed: true, Target: *bundle.Target, Host: host,
 		FromVersion: bundle.FromVersion, ToVersion: bundle.ToVersion,
 		Components: components, Plan: plan, V1StagePlan: v1Plan,
 	}, nil

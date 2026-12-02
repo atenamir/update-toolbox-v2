@@ -98,7 +98,8 @@ func (l *labRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
 		if err != nil {
 			return fmt.Errorf("locked preflight: %w", err)
 		}
-		if current.FromVersion != l.expected.FromVersion || current.ToVersion != l.expected.ToVersion ||
+		if current.ArtifactSHA256 == "" || current.ArtifactSHA256 != l.expected.ArtifactSHA256 ||
+			current.FromVersion != l.expected.FromVersion || current.ToVersion != l.expected.ToVersion ||
 			!reflect.DeepEqual(current.Components, l.expected.Components) ||
 			!reflect.DeepEqual(current.Target, l.expected.Target) {
 			return fmt.Errorf("bundle or installed versions changed since planning")
