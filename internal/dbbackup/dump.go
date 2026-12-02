@@ -144,26 +144,39 @@ func Verify(dir string) error {
 		return err
 	}
 	defer root.Close()
-	indexInfo,err:=root.Lstat("integrity.json")
- if err!=nil{return err}
- const maxSQLIndexBytes int64=4096
- if !indexInfo.Mode().IsRegular() || indexInfo.Size()>maxSQLIndexBytes{
-  return errors.New("invalid or oversized SQL integrity index")
- }
- index,err:=root.Open("integrity.json")
- if err!=nil{return err}
- openedIndex,err:=index.Stat()
- if err!=nil{_ = index.Close();return err}
- if !openedIndex.Mode().IsRegular() || !os.SameFile(indexInfo,openedIndex){
-  _ = index.Close()
-  return errors.New("SQL integrity index changed during open")
- }
- data,readErr:=io.ReadAll(io.LimitReader(index,maxSQLIndexBytes+1))
- closeErr:=index.Close()
- if readErr!=nil{return readErr}
- if closeErr!=nil{return closeErr}
- if int64(len(data))>maxSQLIndexBytes{return errors.New("SQL integrity index exceeds size limit")}
- var meta dumpMetadata
+	indexInfo, err := root.Lstat("integrity.json")
+	if err != nil {
+		return err
+	}
+	const maxSQLIndexBytes int64 = 4096
+	if !indexInfo.Mode().IsRegular() || indexInfo.Size() > maxSQLIndexBytes {
+		return errors.New("invalid or oversized SQL integrity index")
+	}
+	index, err := root.Open("integrity.json")
+	if err != nil {
+		return err
+	}
+	openedIndex, err := index.Stat()
+	if err != nil {
+		_ = index.Close()
+		return err
+	}
+	if !openedIndex.Mode().IsRegular() || !os.SameFile(indexInfo, openedIndex) {
+		_ = index.Close()
+		return errors.New("SQL integrity index changed during open")
+	}
+	data, readErr := io.ReadAll(io.LimitReader(index, maxSQLIndexBytes+1))
+	closeErr := index.Close()
+	if readErr != nil {
+		return readErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if int64(len(data)) > maxSQLIndexBytes {
+		return errors.New("SQL integrity index exceeds size limit")
+	}
+	var meta dumpMetadata
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return err
 	}

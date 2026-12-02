@@ -53,15 +53,15 @@ func ExecuteVerifiedPlan(
 	// Fail closed on ANY previous journal until an operator has inspected and
 	// archived the previous operation under an explicit recovery procedure.
 	if oldID, old, err := journal.Load(); err == nil {
-  if old.Status!=orchestrator.ExecutionSucceeded {
-   return zero, fmt.Errorf("previous operation %q (%s) requires reconciliation before a new run",oldID,old.Status)
-  }
-  if err:=journal.ArchiveSucceeded(lock);err!=nil{
-   return zero,fmt.Errorf("archive successful previous operation: %w",err)
-  }
- }else if !errors.Is(err,os.ErrNotExist){
-  return zero,fmt.Errorf("cannot safely read previous operation journal: %w",err)
- }
+		if old.Status != orchestrator.ExecutionSucceeded {
+			return zero, fmt.Errorf("previous operation %q (%s) requires reconciliation before a new run", oldID, old.Status)
+		}
+		if err := journal.ArchiveSucceeded(lock); err != nil {
+			return zero, fmt.Errorf("archive successful previous operation: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return zero, fmt.Errorf("cannot safely read previous operation journal: %w", err)
+	}
 
 	id, err := orchestrator.NewOperationID()
 	if err != nil {
