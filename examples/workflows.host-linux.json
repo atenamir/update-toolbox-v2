@@ -8,28 +8,21 @@
   "max_parallel": 1,
   "commands": {
     "baadbaan.clear-before": {
-      "executable": "/usr/bin/docker",
+      "executable": "/usr/bin/find",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
-        "exec",
-        "-T",
-        "baadbaan_php",
-        "php",
-        "artisan",
-        "config:clear"
+        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
       ],
       "timeout_seconds": 120
     },
     "baadbaan.autoload": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "baadbaan_php",
         "composer",
         "dump-autoload",
@@ -38,28 +31,21 @@
       "timeout_seconds": 300
     },
     "baadbaan.clear-after": {
-      "executable": "/usr/bin/docker",
+      "executable": "/usr/bin/find",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
-        "exec",
-        "-T",
-        "baadbaan_php",
-        "php",
-        "artisan",
-        "config:clear"
+        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
       ],
       "timeout_seconds": 120
     },
     "baadbaan.migrate": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "baadbaan_php",
         "php",
         "artisan",
@@ -71,11 +57,7 @@
     "baadbaan.view-clear": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "baadbaan_php",
         "php",
         "artisan",
@@ -86,11 +68,7 @@
     "baadbaan.config-cache": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "baadbaan_php",
         "php",
         "artisan",
@@ -110,28 +88,21 @@
       "timeout_seconds": 180
     },
     "technical.clear-before": {
-      "executable": "/usr/bin/docker",
+      "executable": "/usr/bin/find",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
-        "exec",
-        "-T",
-        "technical_risk_php",
-        "php",
-        "artisan",
-        "config:clear"
+        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
       ],
       "timeout_seconds": 120
     },
     "technical.autoload": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "technical_risk_php",
         "composer",
         "dump-autoload",
@@ -140,28 +111,21 @@
       "timeout_seconds": 300
     },
     "technical.clear-after": {
-      "executable": "/usr/bin/docker",
+      "executable": "/usr/bin/find",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
-        "exec",
-        "-T",
-        "technical_risk_php",
-        "php",
-        "artisan",
-        "config:clear"
+        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
       ],
       "timeout_seconds": 120
     },
     "technical.migrate": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "technical_risk_php",
         "php",
         "artisan",
@@ -173,11 +137,7 @@
     "technical.view-clear": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "technical_risk_php",
         "php",
         "artisan",
@@ -188,11 +148,7 @@
     "technical.config-cache": {
       "executable": "/usr/bin/docker",
       "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
         "exec",
-        "-T",
         "technical_risk_php",
         "php",
         "artisan",
