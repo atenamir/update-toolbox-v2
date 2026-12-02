@@ -94,6 +94,9 @@ func (s Service) RunLabWorkflow(ctx context.Context, cfg runtimeconfig.Config, r
 	return engine.ExecuteVerifiedPlan(ctx, journal, execPlan, &labRunner{
 		commands: plan.Commands, health: health, backupDir: r.BackupDir,
 		source: s, request: r.Workflow.Preflight, expected: plan.Preflight,
+		createBackup: func(ctx context.Context, component string) (string, error) {
+			return servicebackup.CreateFromHostDocker(ctx, cfg, component)
+		},
 	})
 }
 
@@ -112,6 +115,7 @@ type labRunner struct {
 	source    Service
 	request   PreflightRequest
 	expected  PreflightResult
+	createBackup func(context.Context, string) (string, error)
 }
 
 func (l *labRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
@@ -131,6 +135,14 @@ func (l *labRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
 		}
 		return nil
 	case orchestrator.ActionBackup:
+		if l.createBackup == nil {
+			return errors.New("fresh backup adapter required")
+		}
+		dir, err := l.createBackup(ctx, step.Component)
+		if err != nil {
+			return fmt.Errorf("create fresh backup under operation lock: %w", err)
+		}
+		l.backupDir = dir
 		backup, err := servicebackup.Verify(l.backupDir)
 		if err != nil {
 			return err
