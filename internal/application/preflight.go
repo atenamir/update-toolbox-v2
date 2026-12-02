@@ -28,6 +28,7 @@ type PreflightResult struct {
 	ToVersion   string                     `json:"to_version"`
 	Components  []string                   `json:"components"`
 	Plan        orchestrator.ExecutionPlan `json:"plan"`
+ V1StagePlan orchestrator.ExecutionPlan `json:"v1_stage_plan"`
 }
 
 // Service is a shared, read-only application layer for the Cobra CLI and the
@@ -104,9 +105,11 @@ func (s Service) Preflight(ctx context.Context, request PreflightRequest) (Prefl
 	if err != nil {
 		return empty, fmt.Errorf("build execution plan: %w", err)
 	}
+ v1Plan,err:=orchestrator.BuildV1ParityPlan(bundle)
+ if err!=nil{return empty,fmt.Errorf("build V1 stage parity plan: %w",err)}
 	return PreflightResult{
 		Allowed: true, Target: *bundle.Target, Host: host,
 		FromVersion: bundle.FromVersion, ToVersion: bundle.ToVersion,
-		Components: components, Plan: plan,
+		Components: components, Plan: plan, V1StagePlan:v1Plan,
 	}, nil
 }
