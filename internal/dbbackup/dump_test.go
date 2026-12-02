@@ -119,3 +119,27 @@ func TestDumpRequiresContext(t *testing.T) {
 		t.Fatal("expected nil context rejection")
 	}
 }
+
+func TestVerifyRejectsOversizedIntegrityIndex(t *testing.T) {
+ r:=labRequest(t,`printf '%s\n' 'CREATE TABLE sample(id INT);'`)
+ got,err:=Dump(context.Background(),r)
+ if err!=nil{t.Fatal(err)}
+ defer os.RemoveAll(got.Directory)
+ index:=filepath.Join(got.Directory,"integrity.json")
+ file,err:=os.OpenFile(index,os.O_WRONLY|os.O_TRUNC,0600)
+ if err!=nil{t.Fatal(err)}
+ if err:=file.Truncate(1<<20);err!=nil{t.Fatal(err)}
+ if err:=file.Close();err!=nil{t.Fatal(err)}
+ if err:=Verify(got.Directory);err==nil{t.Fatal("oversized integrity metadata accepted")}
+}
+
+func TestVerifyRejectsSymlinkIntegrityIndex(t *testing.T) {
+ r:=labRequest(t,`printf '%s\n' 'CREATE TABLE sample(id INT);'`)
+ got,err:=Dump(context.Background(),r)
+ if err!=nil{t.Fatal(err)}
+ defer os.RemoveAll(got.Directory)
+ index:=filepath.Join(got.Directory,"integrity.json")
+ if err:=os.Remove(index);err!=nil{t.Fatal(err)}
+ if err:=os.Symlink(got.SQLPath,index);err!=nil{t.Skipf("symlinks unsupported: %v",err)}
+ if err:=Verify(got.Directory);err==nil{t.Fatal("symlink integrity index accepted")}
+}
