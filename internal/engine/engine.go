@@ -48,12 +48,15 @@ func ExecuteVerifiedPlan(
 	if err != nil {
 		return zero, fmt.Errorf("acquire operation lock: %w", err)
 	}
-	defer func(){
-  if releaseErr:=lock.Release();releaseErr!=nil{
-   if resultErr==nil{resultErr=fmt.Errorf("release operation lock: %w",releaseErr)
-   }else{resultErr=errors.Join(resultErr,fmt.Errorf("release operation lock: %w",releaseErr))}
-  }
- }()
+	defer func() {
+		if releaseErr := lock.Release(); releaseErr != nil {
+			if resultErr == nil {
+				resultErr = fmt.Errorf("release operation lock: %w", releaseErr)
+			} else {
+				resultErr = errors.Join(resultErr, fmt.Errorf("release operation lock: %w", releaseErr))
+			}
+		}
+	}()
 
 	// Fail closed on ANY previous journal until an operator has inspected and
 	// archived the previous operation under an explicit recovery procedure.
