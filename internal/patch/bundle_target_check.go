@@ -35,7 +35,12 @@ func ReadVerifiedBundleIdentity(bundlePath string) (BundleManifest, string, erro
 // CaptureBundleSnapshot gives the caller a private, bounded artifact copy.
 // The caller owns its lifetime and must verify it before any execution.
 func CaptureBundleSnapshot(bundlePath string) (string, func(), error) {
-	workdir, err := os.MkdirTemp("", "toolbox-bundle-inspection-*")
+	return CaptureBundleSnapshotIn("", bundlePath)
+}
+
+// CaptureBundleSnapshotIn places the private snapshot under an operator-owned directory.
+func CaptureBundleSnapshotIn(parent, bundlePath string) (string, func(), error) {
+	workdir, err := os.MkdirTemp(parent, "toolbox-bundle-inspection-*")
 	if err != nil {
 		return "", nil, err
 	}

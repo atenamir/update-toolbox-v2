@@ -19,7 +19,7 @@ func newServeCmd() *cobra.Command {
 	var listen, configPath string
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Run the authenticated, read-only local HTTP API",
+		Short: "Run the authenticated local HTTP API",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			token := os.Getenv("TOOLBOX_API_TOKEN")
@@ -31,7 +31,7 @@ func newServeCmd() *cobra.Command {
 				return fmt.Errorf("invalid --listen: %w", err)
 			}
 			if host != "127.0.0.1" && host != "::1" && host != "localhost" {
-				return fmt.Errorf("API is read-only and currently must bind to loopback; configure a TLS reverse proxy for remote access")
+				return fmt.Errorf("API must bind to loopback; configure a TLS reverse proxy for remote access")
 			}
 			if strings.TrimSpace(port) == "" {
 				return fmt.Errorf("API port is required")
@@ -68,7 +68,7 @@ func newServeCmd() *cobra.Command {
 			}
 			done := make(chan error, 1)
 			go func() { done <- server.Serve(listener) }()
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Read-only API listening on %s\n", listener.Addr())
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "API listening on %s\n", listener.Addr())
 			select {
 			case err := <-done:
 				if err == http.ErrServerClosed {
@@ -86,6 +86,6 @@ func newServeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8089", "Loopback HTTP listen address")
-	cmd.Flags().StringVar(&configPath, "config", "", "Trusted JSON workflow config for read-only planner")
+	cmd.Flags().StringVar(&configPath, "config", "", "Trusted JSON workflow configuration")
 	return cmd
 }

@@ -42,7 +42,11 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"status":"ok","mode":"read-only"}`)
+		mode := "read-only"
+		if cfg != nil && cfg.StagingExecution {
+			mode = "staging"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "mode": mode})
 	})
 	mux.HandleFunc("POST /v1/preflight", func(w http.ResponseWriter, r *http.Request) {
 		if !authenticate(w, r) {

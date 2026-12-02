@@ -39,11 +39,6 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return zero, err
 	}
-	snapshot, cleanup, err := patch.CaptureBundleSnapshot(bundlePath)
-	if err != nil {
-		return zero, err
-	}
-	defer cleanup()
 	dir, err := os.MkdirTemp(cfg.StateDir, "update-")
 	if err != nil {
 		return zero, err
@@ -54,6 +49,10 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			_ = os.RemoveAll(dir)
 		}
 	}()
+	snapshot, _, err := patch.CaptureBundleSnapshotIn(dir, bundlePath)
+	if err != nil {
+		return zero, err
+	}
 	artifactDir := filepath.Join(dir, "artifact")
 	manifest, err := patch.ExtractVerifiedMultiComponentPackage(snapshot, artifactDir)
 	if err != nil {
@@ -69,7 +68,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	runner := &stagingRunner{
 		service: s, request: request, digest: preflight.ArtifactSHA256,
-		commands: map[string]workflow.Plan{}, targets: map[string]string{},
+		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},
 		workspace: dir,
 	}
 	plan := orchestrator.ExecutionPlan{FromVersion: manifest.FromVersion, ToVersion: manifest.ToVersion}
@@ -80,6 +79,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	for _, part := range manifest.Components {
 		component := part.Name
 		runner.targets[component] = part.ToVersion
+		runner.sources[component] = part.FromVersion
 		if !orchestrator.CheckV1Coverage(component, cfg.Workflows[component]).Complete {
 			return zero, fmt.Errorf("incomplete V1 command sequence for %q", component)
 		}
@@ -123,6 +123,8 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	for _, part := range manifest.Components {
 		add(part.Name, orchestrator.ActionApply, part.Name+".maintenance-exit")
+	}
+	for _, part := range manifest.Components {
 		add(part.Name, orchestrator.ActionVerify, part.Name+".health-check")
 	}
 	result, err := engine.ExecuteVerifiedPlan(ctx, journal, plan, runner)
@@ -139,6 +141,7 @@ type stagingRunner struct {
 	digest    string
 	commands  map[string]workflow.Plan
 	targets   map[string]string
+	sources   map[string]string
 	workspace string
 	entered   []string
 	backedUp  []string
@@ -166,14 +169,19 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		r.backedUp = append(r.backedUp, component)
 	}
 	if step.Action == orchestrator.ActionVerify {
-		actual, err := (version.FileSource{Path: r.request.VersionFiles[component]}).Detect(ctx)
-		if err != nil {
-			return err
-		}
-		expected, err := version.Parse(r.targets[component], version.SchemeAuto)
-		if err != nil || !version.Equivalent(actual, expected) {
-			return fmt.Errorf("updated version mismatch for %q", component)
-		}
+		return r.checkVersion(ctx, component, r.targets[component])
+	}
+	return nil
+}
+
+func (r *stagingRunner) checkVersion(ctx context.Context, component, target string) error {
+	actual, err := (version.FileSource{Path: r.request.VersionFiles[component]}).Detect(ctx)
+	if err != nil {
+		return err
+	}
+	expected, err := version.Parse(target, version.SchemeAuto)
+	if err != nil || !version.Equivalent(actual, expected) {
+		return fmt.Errorf("installed version mismatch for %q", component)
 	}
 	return nil
 }
@@ -197,6 +205,10 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 			continue
 		}
 		if err := r.run(ctx, component+".rollback"); err != nil {
+			recoveryErr = errors.Join(recoveryErr, err)
+			continue
+		}
+		if err := r.checkVersion(ctx, component, r.sources[component]); err != nil {
 			recoveryErr = errors.Join(recoveryErr, err)
 		}
 	}
