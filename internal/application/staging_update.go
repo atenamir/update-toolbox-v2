@@ -231,6 +231,9 @@ func (r *stagingRunner) run(ctx context.Context, name string) error {
 // Recovery is compensating execution, not a new update or a downgrade request.
 // The failed operation remains blocked for operator reconciliation.
 func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
+	if err := writeRecoveryFile(r.workspace, "recovery-status.txt", []byte("compensation in progress\n")); err != nil {
+		return err
+	}
 	var recoveryErr error
 	// Do not restore a snapshot when no application mutation was attempted.
 	// Once mutation begins, stop all changed services before restoring any of
@@ -261,14 +264,12 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 			}
 		}
 	}
-	{
-		status := "compensation completed; manual reconciliation required\n"
-		if recoveryErr != nil {
-			status = "compensation failed; manual reconciliation required\n"
-		}
-		if err := writeRecoveryFile(r.workspace, "recovery-status.txt", []byte(status)); err != nil {
-			recoveryErr = errors.Join(recoveryErr, err)
-		}
+	status := "compensation completed; manual reconciliation required\n"
+	if recoveryErr != nil {
+		status = "compensation failed; manual reconciliation required\n"
+	}
+	if err := writeRecoveryFile(r.workspace, "recovery-status.txt", []byte(status)); err != nil {
+		recoveryErr = errors.Join(recoveryErr, err)
 	}
 	return recoveryErr
 }

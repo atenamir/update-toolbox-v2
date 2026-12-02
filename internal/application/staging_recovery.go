@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -165,12 +166,12 @@ func findRecoveryWorkspace(stateDir, id string) (p recoveryPlan, workspace strin
 		return p, "", err
 	}
 	defer root.Close()
-	entries, err := os.ReadDir(cfg.StateDir)
+	entries, err := os.ReadDir(stateDir)
 	if err != nil {
 		return p, "", err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || len(entry.Name()) < 7 || entry.Name()[:7] != "update-" {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "update-") {
 			continue
 		}
 		candidate, err := readRecoveryPlan(root, filepath.Join(entry.Name(), "recovery-plan.json"))
@@ -185,7 +186,7 @@ func findRecoveryWorkspace(stateDir, id string) (p recoveryPlan, workspace strin
 				return p, "", errors.New("multiple recovery workspaces match the operation")
 			}
 			p = candidate
-			workspace = filepath.Join(cfg.StateDir, entry.Name())
+			workspace = filepath.Join(stateDir, entry.Name())
 		}
 	}
 	if workspace == "" {
