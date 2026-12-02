@@ -40,15 +40,17 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var configured *runtimeconfig.Config
-			if configPath != "" || os.Getenv("TOOLBOX_CONFIG") != "" {
-				loaded, loadErr := runtimeconfig.Load(configPath)
-				if loadErr != nil {
-					_ = listener.Close()
-					return loadErr
-				}
-				configured = &loaded
-			}
+			if configPath=="" && os.Getenv("TOOLBOX_CONFIG")==""{
+    _ = listener.Close()
+    return fmt.Errorf("API requires --config or TOOLBOX_CONFIG with approved bundle_root and version_files")
+   }
+   loaded,loadErr:=runtimeconfig.Load(configPath)
+   if loadErr!=nil{_ = listener.Close();return loadErr}
+   if loaded.BundleRoot=="" || len(loaded.VersionFiles)==0{
+    _ = listener.Close()
+    return fmt.Errorf("API configuration must approve bundle_root and version_files")
+   }
+   configured:=&loaded
 			handler, err := api.NewHandlerWithConfig(application.Service{}, token, configured)
 			if err != nil {
 				_ = listener.Close()
