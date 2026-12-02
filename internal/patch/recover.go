@@ -20,10 +20,15 @@ func RecoverPatchToCopy(
 		return "", fmt.Errorf("installation and backup paths are required")
 	}
 
-	// Recovery consumes the same verified manifest bytes; do not reopen it.
-	manifest, err := readVerifiedBackupManifest(backupDir)
+	// Recover from a private, independently verified snapshot, never mutable source paths.
+	snapshotDir, err := snapshotBackup(backupDir)
 	if err != nil {
-		return "", fmt.Errorf("verify backup before recovery: %w", err)
+		return "", fmt.Errorf("snapshot recovery backup: %w", err)
+	}
+	defer os.RemoveAll(snapshotDir)
+	manifest, err := readVerifiedBackupManifest(snapshotDir)
+	if err != nil {
+		return "", fmt.Errorf("verify recovery snapshot: %w", err)
 	}
 
 	for _, file := range manifest.Files {
@@ -59,7 +64,7 @@ func RecoverPatchToCopy(
 	}
 	defer installed.Close()
 
-	backupFilesPath := filepath.Join(backupDir, "files")
+	backupFilesPath := filepath.Join(snapshotDir, "files")
 	needsBackupFiles := false
 	for _, file := range manifest.Files {
 		if file.Status == "M" || file.Status == "D" {
