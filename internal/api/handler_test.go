@@ -112,3 +112,17 @@ func TestOperationHTTPStatusAndHistoryRequireAuthentication(t *testing.T) {
 		}
 	}
 }
+
+func TestPreflightErrorDoesNotExposeHostPath(t *testing.T) {
+	handler, err := NewHandler(application.Service{}, "a-test-token-with-sufficient-length")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/preflight", strings.NewReader(`{"bundle_path":"/nonexistent/private/customer-release.tar.gz"}`))
+	req.Header.Set("Authorization", "Bearer a-test-token-with-sufficient-length")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusUnprocessableEntity || strings.Contains(res.Body.String(), "customer-release") {
+		t.Fatalf("unexpected preflight response: %d %s", res.Code, res.Body.String())
+	}
+}

@@ -68,7 +68,7 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 		}
 		result, err := service.Preflight(r.Context(), request)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			http.Error(w, "preflight rejected", http.StatusUnprocessableEntity)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

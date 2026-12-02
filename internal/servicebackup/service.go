@@ -75,7 +75,7 @@ func regularFile(root *os.Root, relative string) (*os.File, os.FileInfo, error) 
 		_ = f.Close()
 		return nil, nil, err
 	}
-	if !opened.Mode().IsRegular() || opened.Size() != st.Size() {
+	if !opened.Mode().IsRegular() || !os.SameFile(st, opened) || opened.Size() != st.Size() {
 		_ = f.Close()
 		return nil, nil, fmt.Errorf("changed or unsafe file %q", relative)
 	}
@@ -340,8 +340,12 @@ func Verify(dir string) (Manifest, error) {
 		if err != nil {
 			return zero, err
 		}
+		if st.Size() != entry.Size {
+			_ = src.Close()
+			return zero, fmt.Errorf("service backup size mismatch: %q", entry.Path)
+		}
 		h := sha256.New()
-		n, copyErr := io.Copy(h, src)
+		n, copyErr := io.Copy(h, io.LimitReader(src, entry.Size+1))
 		closeErr := src.Close()
 		if copyErr != nil {
 			return zero, copyErr
@@ -352,7 +356,6 @@ func Verify(dir string) (Manifest, error) {
 		if n != entry.Size || hex.EncodeToString(h.Sum(nil)) != entry.SHA256 {
 			return zero, fmt.Errorf("service backup integrity mismatch: %q", entry.Path)
 		}
-		_ = st
 	}
 	if !expected["database.sql"] {
 		return zero, errors.New("database.sql is required")
