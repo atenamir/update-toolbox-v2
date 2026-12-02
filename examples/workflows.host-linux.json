@@ -232,5 +232,13 @@
       "technical.restart"
     ]
   },
-  "state_dir": "/var/lib/update-toolbox/state"
+  "state_dir": "/var/lib/update-toolbox/state",
+  "bundle_root": "/opt/update-toolbox/lab-bundles",
+  "version_files": {
+    "baadbaan": "/opt/update-toolbox/lab-versions/baadbaan.txt",
+    "technical": "/opt/update-toolbox/lab-versions/technical.txt",
+    "docker": "/opt/update-toolbox/lab-versions/docker.txt",
+    "toolbox": "/opt/update-toolbox/lab-versions/toolbox.txt",
+    "discovery": "/opt/update-toolbox/lab-versions/discovery.txt"
+  }
 }
