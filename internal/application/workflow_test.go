@@ -36,10 +36,10 @@ func TestPlanWorkflowUsesSharedNoDowngradePreflight(t *testing.T) {
 	if !plan.Preflight.Allowed || len(plan.Commands.Steps) != 1 || plan.Commands.Steps[0].Name != "baadbaan.clear" {
 		t.Fatalf("unexpected plan %+v", plan)
 	}
-	if plan.V1Coverage.Complete || len(plan.V1Coverage.Missing)==0 {
-  t.Fatalf("single configured command falsely passes full V1 parity: %+v",plan.V1Coverage)
- }
- if err := os.WriteFile(versionPath, []byte("v1.1.0\n"), 0600); err != nil {
+	if plan.V1Coverage.Complete || len(plan.V1Coverage.Missing) == 0 {
+		t.Fatalf("single configured command falsely passes full V1 parity: %+v", plan.V1Coverage)
+	}
+	if err := os.WriteFile(versionPath, []byte("v1.1.0\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.PlanWorkflow(context.Background(), cfg, req); err == nil {
