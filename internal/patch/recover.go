@@ -3,7 +3,6 @@ package patch
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -21,26 +20,9 @@ func RecoverPatchToCopy(
 		return "", fmt.Errorf("installation and backup paths are required")
 	}
 
- // Recovery must not consume incomplete or corrupted file backups.
- if err:=VerifyBackupIntegrity(backupDir);err!=nil{
-  return "",fmt.Errorf("verify backup before recovery: %w",err)
- }
-
-	manifestPath := filepath.Join(backupDir, "manifest.json")
-
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return "", fmt.Errorf("read backup manifest: %w", err)
-	}
-
-	var manifest PatchManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return "", fmt.Errorf("decode backup manifest: %w", err)
-	}
-
-	if err := ValidatePatchManifest(manifest); err != nil {
-		return "", fmt.Errorf("invalid backup manifest: %w", err)
-	}
+ // Recovery consumes the same verified manifest bytes; do not reopen it.
+ manifest,err:=readVerifiedBackupManifest(backupDir)
+ if err!=nil{return "",fmt.Errorf("verify backup before recovery: %w",err)}
 
 	for _, file := range manifest.Files {
 		if strings.EqualFold(file.Path, "version.txt") {
