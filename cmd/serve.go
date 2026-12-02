@@ -11,11 +11,12 @@ import (
 
  "github.com/atenamir/update-toolbox-v2/internal/api"
  "github.com/atenamir/update-toolbox-v2/internal/application"
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
  "github.com/spf13/cobra"
 )
 
 func newServeCmd()*cobra.Command {
- var listen string
+ var listen,configPath string
  cmd:=&cobra.Command{
   Use:"serve",
   Short:"Run the authenticated, read-only local HTTP API",
@@ -31,7 +32,13 @@ func newServeCmd()*cobra.Command {
    if strings.TrimSpace(port)==""{return fmt.Errorf("API port is required")}
    listener,err:=net.Listen("tcp",listen)
    if err!=nil{return err}
-   handler,err:=api.NewHandler(application.Service{},token)
+   var configured *runtimeconfig.Config
+   if configPath!="" || os.Getenv("TOOLBOX_CONFIG")!="" {
+    loaded,loadErr:=runtimeconfig.Load(configPath)
+    if loadErr!=nil{_ = listener.Close();return loadErr}
+    configured=&loaded
+   }
+   handler,err:=api.NewHandlerWithConfig(application.Service{},token,configured)
    if err!=nil{_ = listener.Close();return err}
    server:=&http.Server{
     Handler:handler,
@@ -56,5 +63,6 @@ func newServeCmd()*cobra.Command {
   },
  }
  cmd.Flags().StringVar(&listen,"listen","127.0.0.1:8089","Loopback HTTP listen address")
+ cmd.Flags().StringVar(&configPath,"config","","Trusted JSON workflow config for read-only planner")
  return cmd
 }
