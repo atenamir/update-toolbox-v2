@@ -109,12 +109,12 @@ func runningUnderWSL() bool {
 }
 
 type labRunner struct {
-	commands  workflow.Plan
-	health    workflow.Plan
-	backupDir string
-	source    Service
-	request   PreflightRequest
-	expected  PreflightResult
+	commands     workflow.Plan
+	health       workflow.Plan
+	backupDir    string
+	source       Service
+	request      PreflightRequest
+	expected     PreflightResult
 	createBackup func(context.Context, string) (string, error)
 }
 
