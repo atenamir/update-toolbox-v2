@@ -5,7 +5,6 @@ import (
  "errors"
  "fmt"
  "os"
- "path/filepath"
  "runtime"
  "strings"
 
@@ -87,6 +86,3 @@ func (l *labRunner)RunStep(ctx context.Context,step orchestrator.Step)error {
   return fmt.Errorf("unsupported laboratory action %q",step.Action)
  }
 }
-
-// Keep the lab runner independent of the host application's Docker mount path.
-var _ = filepath.Separator
