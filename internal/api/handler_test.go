@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+ "os"
+ "path/filepath"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,4 +80,22 @@ func TestWorkflowAPIRequiresAuthAndRejectsBadJSON(t *testing.T) {
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("workflow must reject unknown fields: %d", recorder.Code)
 	}
+}
+
+func TestOperationHTTPStatusAndHistoryRequireAuthentication(t *testing.T){
+ cfg:=runtimeconfig.Default()
+ cfg.StateDir=filepath.Join(t.TempDir(),"state")
+ if err:=os.Mkdir(cfg.StateDir,0700);err!=nil{t.Fatal(err)}
+ handler,err:=NewHandlerWithConfig(application.Service{},"a-test-token-with-sufficient-length",&cfg)
+ if err!=nil{t.Fatal(err)}
+ for _,target:=range []string{"/v1/operations/current","/v1/operations/history/validoperation123"}{
+  req:=httptest.NewRequest(http.MethodGet,target,nil)
+  res:=httptest.NewRecorder()
+  handler.ServeHTTP(res,req)
+  if res.Code!=http.StatusUnauthorized{t.Fatalf("%s without token got %d",target,res.Code)}
+  req.Header.Set("Authorization","Bearer a-test-token-with-sufficient-length")
+  res=httptest.NewRecorder()
+  handler.ServeHTTP(res,req)
+  if res.Code!=http.StatusNotFound{t.Fatalf("%s empty journal should give 404, got %d",target,res.Code)}
+ }
 }
