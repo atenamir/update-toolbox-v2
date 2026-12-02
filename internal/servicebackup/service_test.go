@@ -98,3 +98,28 @@ func TestServiceBackupRejectsUnexpectedAddedFile(t *testing.T){
  if err:=os.WriteFile(filepath.Join(dir,"extra.txt"),[]byte("untracked"),0600);err!=nil{t.Fatal(err)}
  if _,err:=Verify(dir);err==nil{t.Fatal("expected undeclared file rejection")}
 }
+
+func TestServiceBackupRestoreFilesToCopy(t *testing.T){
+ r,_:=fixture(t,"baadbaan")
+ backup,err:=Create(context.Background(),r)
+ if err!=nil{t.Fatal(err)}
+ defer os.RemoveAll(backup)
+ target,err:=RestoreStorageToCopy(context.Background(),backup)
+ if err!=nil{t.Fatal(err)}
+ defer os.RemoveAll(filepath.Dir(filepath.Dir(target)))
+ got,err:=os.ReadFile(filepath.Join(target,"keep","record.txt"))
+ if err!=nil{t.Fatal(err)}
+ if string(got)!="important"{t.Fatalf("restored unexpected data %q",got)}
+ original,err:=os.ReadFile(filepath.Join(r.StorageApp,"keep","record.txt"))
+ if err!=nil || string(original)!="important"{t.Fatal("original source changed")}
+}
+
+func TestServiceBackupRestoreRejectsCorruptSnapshot(t *testing.T){
+ r,_:=fixture(t,"baadbaan")
+ backup,err:=Create(context.Background(),r)
+ if err!=nil{t.Fatal(err)}
+ defer os.RemoveAll(backup)
+ if err:=os.WriteFile(filepath.Join(backup,"storage","app","keep","record.txt"),[]byte("altered"),0600);err!=nil{t.Fatal(err)}
+ target,err:=RestoreStorageToCopy(context.Background(),backup)
+ if err==nil{os.RemoveAll(filepath.Dir(filepath.Dir(target)));t.Fatal("expected corrupt backup rejection")}
+}
