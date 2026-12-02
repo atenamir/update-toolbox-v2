@@ -108,7 +108,7 @@ func ExecuteVerifiedPlan(
 			return Result{OperationID: id, State: manager.Snapshot()}, err
 		}
 	}
-	result := Result{OperationID: id, State: manager.Snapshot()}
+	result = Result{OperationID: id, State: manager.Snapshot()}
 	if result.State.Status != orchestrator.ExecutionSucceeded {
 		return result, fmt.Errorf("execution did not complete successfully: %s", strings.TrimSpace(string(result.State.Status)))
 	}
