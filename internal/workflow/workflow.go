@@ -6,6 +6,7 @@ import (
  "fmt"
  "os/exec"
  "path/filepath"
+ "path"
  "strings"
  "time"
 
@@ -35,7 +36,9 @@ func BuildPlan(config runtimeconfig.Config,component string)(Plan,error){
   if strings.TrimSpace(command.Executable)=="" {
    return Plan{},fmt.Errorf("missing executable for %q",name)
   }
-  if !filepath.IsAbs(command.Executable){
+  absolute:=filepath.IsAbs(command.Executable)
+  if config.Target.OS!="windows"{absolute=path.IsAbs(command.Executable) && !strings.Contains(command.Executable,"\\")}
+  if !absolute{
    return Plan{},fmt.Errorf("command %q must use an absolute executable path",name)
   }
   for _,arg:=range command.Args{
