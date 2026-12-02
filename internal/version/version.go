@@ -307,7 +307,8 @@ const (
 // secure default: ordered upgrades only.
 type TransitionPolicy struct {
 	Scheme         Scheme
-	AllowDowngrade bool
+	// Deprecated: never honored. Downgrades are forbidden in V2.
+ AllowDowngrade bool
 	AllowSame      bool
 	// Deprecated: kept so existing callers still compile. An unordered
 	// transition is never safe to apply without independent proof of order.
@@ -363,9 +364,7 @@ func ValidateTransition(installed, source, target string, policy TransitionPolic
 		}
 	case comparison > 0:
 		transition.Change = ChangeDowngrade
-		if !policy.AllowDowngrade {
-			return transition, fmt.Errorf("%w: %q -> %q", ErrDowngrade, source, target)
-		}
+		return transition, fmt.Errorf("%w: %q -> %q", ErrDowngrade, source, target)
 	}
 
 	return transition, nil
