@@ -1,0 +1,235 @@
+{
+  "target": {
+    "os": "linux",
+    "arch": "amd64",
+    "family": "debian"
+  },
+  "backup_dir": "/tmp",
+  "max_parallel": 1,
+  "commands": {
+    "baadbaan.clear-before": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "config:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.autoload": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "baadbaan_php",
+        "composer",
+        "dump-autoload",
+        "--no-interaction"
+      ],
+      "timeout_seconds": 300
+    },
+    "baadbaan.clear-after": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "config:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.migrate": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "migrate",
+        "--force"
+      ],
+      "timeout_seconds": 600
+    },
+    "baadbaan.view-clear": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "view:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.config-cache": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "config:cache"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.restart": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "restart",
+        "baadbaan_php"
+      ],
+      "timeout_seconds": 180
+    },
+    "technical.clear-before": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "config:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.autoload": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "technical_risk_php",
+        "composer",
+        "dump-autoload",
+        "--no-interaction"
+      ],
+      "timeout_seconds": 300
+    },
+    "technical.clear-after": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "config:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.migrate": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "migrate",
+        "--force"
+      ],
+      "timeout_seconds": 600
+    },
+    "technical.view-clear": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "view:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.config-cache": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "exec",
+        "-T",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "config:cache"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.restart": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "restart",
+        "technical_risk_php"
+      ],
+      "timeout_seconds": 180
+    }
+  },
+  "workflows": {
+    "baadbaan": [
+      "baadbaan.clear-before",
+      "baadbaan.autoload",
+      "baadbaan.clear-after",
+      "baadbaan.migrate",
+      "baadbaan.view-clear",
+      "baadbaan.config-cache",
+      "baadbaan.restart"
+    ],
+    "technical": [
+      "technical.clear-before",
+      "technical.autoload",
+      "technical.clear-after",
+      "technical.migrate",
+      "technical.view-clear",
+      "technical.config-cache",
+      "technical.restart"
+    ]
+  }
+}
