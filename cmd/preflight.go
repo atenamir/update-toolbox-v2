@@ -27,8 +27,8 @@ func newPreflightCmd() *cobra.Command {
 				manifest,
 				args[1],
 				toolboxversion.TransitionPolicy{
-					Scheme:         toolboxversion.Scheme(strings.ToLower(strings.TrimSpace(scheme))),
-					AllowSame:      allowSame,
+					Scheme:    toolboxversion.Scheme(strings.ToLower(strings.TrimSpace(scheme))),
+					AllowSame: allowSame,
 				},
 			)
 			if err != nil {
@@ -59,7 +59,6 @@ func newPreflightCmd() *cobra.Command {
 		false,
 		"accept an explicitly requested same-version transition",
 	)
-
 
 	return command
 }

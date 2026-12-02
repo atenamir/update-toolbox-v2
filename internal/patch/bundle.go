@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
- "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 const bundleFormat = "toolbox-v2-bundle-v1"
@@ -27,23 +27,27 @@ type BundleComponent struct {
 }
 
 type BundleManifest struct {
-	Format      string            `json:"format"`
-	FromVersion string            `json:"from_version"`
-	ToVersion   string            `json:"to_version"`
-	Components  []BundleComponent `json:"components"`
- Target *runtimeconfig.Target `json:"target,omitempty"`
+	Format      string                `json:"format"`
+	FromVersion string                `json:"from_version"`
+	ToVersion   string                `json:"to_version"`
+	Components  []BundleComponent     `json:"components"`
+	Target      *runtimeconfig.Target `json:"target,omitempty"`
 }
 
 // BuildMultiComponentPackage creates a verified bundle of component patch archives.
 // It does not install updates and does not overwrite existing output.
 func BuildMultiComponentPackage(releases []Manifest, repos map[string]string, outputPath string) error {
- return BuildMultiComponentPackageForTarget(releases,repos,outputPath,nil)
+	return BuildMultiComponentPackageForTarget(releases, repos, outputPath, nil)
 }
 
 // BuildMultiComponentPackageForTarget stamps a platform target on the bundle
 // and each nested component patch. Nil is permitted for legacy lab fixtures only.
-func BuildMultiComponentPackageForTarget(releases []Manifest,repos map[string]string,outputPath string,target *runtimeconfig.Target) error {
- if target!=nil {if err:=target.Validate();err!=nil{return fmt.Errorf("invalid bundle target: %w",err)}}
+func BuildMultiComponentPackageForTarget(releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target) error {
+	if target != nil {
+		if err := target.Validate(); err != nil {
+			return fmt.Errorf("invalid bundle target: %w", err)
+		}
+	}
 	if strings.TrimSpace(outputPath) == "" {
 		return fmt.Errorf("output path is required")
 	}
@@ -70,7 +74,7 @@ func BuildMultiComponentPackageForTarget(releases []Manifest,repos map[string]st
 		FromVersion: from.Version,
 		ToVersion:   to.Version,
 		Components:  make([]BundleComponent, 0, len(plans)),
- Target: target,
+		Target:      target,
 	}
 	for _, plan := range plans {
 		if !validBundleComponentName(plan.Name) {
@@ -257,8 +261,12 @@ func VerifyMultiComponentPackage(path string) error {
 	if manifest.Format != bundleFormat || manifest.FromVersion != from.Version || manifest.ToVersion != to.Version {
 		return fmt.Errorf("invalid bundle identity")
 	}
-	if manifest.Target!=nil {if err:=manifest.Target.Validate();err!=nil{return fmt.Errorf("invalid bundle target: %w",err)}}
- changes, err := GetChangedComponents(releases)
+	if manifest.Target != nil {
+		if err := manifest.Target.Validate(); err != nil {
+			return fmt.Errorf("invalid bundle target: %w", err)
+		}
+	}
+	changes, err := GetChangedComponents(releases)
 	if err != nil {
 		return err
 	}

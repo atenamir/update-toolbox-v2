@@ -306,9 +306,9 @@ const (
 // TransitionPolicy defines exceptional transitions. Its zero value is the
 // secure default: ordered upgrades only.
 type TransitionPolicy struct {
-	Scheme         Scheme
+	Scheme Scheme
 	// Deprecated: never honored. Downgrades are forbidden in V2.
- AllowDowngrade bool
+	AllowDowngrade bool
 	AllowSame      bool
 	// Deprecated: kept so existing callers still compile. An unordered
 	// transition is never safe to apply without independent proof of order.

@@ -78,9 +78,9 @@ func TestServiceBackupNativeRestoreIntegration(t *testing.T) {
 
 	storage := filepath.Join(t.TempDir(), "storage", "app")
 	for name, content := range map[string]string{
-		"keep/user.txt":      "important user content\n",
-		"patches/old.patch":  "excluded from Baadbaan\n",
-		"support.txt":        "excluded from Baadbaan\n",
+		"keep/user.txt":     "important user content\n",
+		"patches/old.patch": "excluded from Baadbaan\n",
+		"support.txt":       "excluded from Baadbaan\n",
 	} {
 		path := filepath.Join(storage, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

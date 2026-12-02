@@ -20,8 +20,8 @@ from failed update operations.`,
 	rootCmd.AddCommand(newVersionCmd())
 	rootCmd.AddCommand(newConfigCmd())
 	rootCmd.AddCommand(newPatchCmd())
- rootCmd.AddCommand(newServeCmd())
- rootCmd.AddCommand(newWorkflowCmd())
+	rootCmd.AddCommand(newServeCmd())
+	rootCmd.AddCommand(newWorkflowCmd())
 	return rootCmd
 }
 
