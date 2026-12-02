@@ -20,6 +20,7 @@ type Config struct {
  BackupDir string `json:"backup_dir"`
  MaxParallel int `json:"max_parallel"`
  Commands map[string]Command `json:"commands,omitempty"`
+ Workflows map[string][]string `json:"workflows,omitempty"`
 }
 
 type Target struct {
@@ -52,7 +53,7 @@ func Default() Config {
  if runtime.GOOS == "windows" { backup = os.TempDir() }
  return Config{
   Target: Target{OS: runtime.GOOS, Arch: runtime.GOARCH},
-  BackupDir: backup, MaxParallel: 2, Commands: map[string]Command{},
+  BackupDir: backup, MaxParallel: 2, Commands: map[string]Command{}, Workflows: map[string][]string{},
  }
 }
 
@@ -139,6 +140,20 @@ func (c Config) Validate() error {
   if command.TimeoutSeconds<0 || command.TimeoutSeconds>86400{return fmt.Errorf("invalid timeout for command %q",name)}
   for _,arg:=range command.Args{
    if strings.ContainsAny(arg,"\x00\r\n"){return fmt.Errorf("invalid argument for command %q",name)}
+  }
+ }
+ for component,steps:=range c.Workflows{
+  switch component {
+  case "baadbaan","technical","docker","toolbox","discovery":
+  default:return fmt.Errorf("unknown workflow component %q",component)
+  }
+  if len(steps)==0 || len(steps)>64{return fmt.Errorf("workflow %q must have 1..64 steps",component)}
+  seen:=map[string]bool{}
+  for _,name:=range steps{
+   if !validID.MatchString(name){return fmt.Errorf("invalid workflow command name %q",name)}
+   if seen[name]{return fmt.Errorf("duplicate command %q in workflow %q",name,component)}
+   seen[name]=true
+   if _,exists:=c.Commands[name];!exists{return fmt.Errorf("workflow %q references undefined command %q",component,name)}
   }
  }
  return nil
