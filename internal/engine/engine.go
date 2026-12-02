@@ -32,7 +32,7 @@ type Result struct {
 func ExecuteVerifiedPlan(
 	ctx context.Context, journal *orchestrator.Journal,
 	plan orchestrator.ExecutionPlan, runner StepRunner,
-) (Result, error) {
+) (result Result, resultErr error) {
 	var zero Result
 	if ctx == nil || runner == nil || journal == nil {
 		return zero, errors.New("context, journal and step runner are required")
@@ -48,7 +48,12 @@ func ExecuteVerifiedPlan(
 	if err != nil {
 		return zero, fmt.Errorf("acquire operation lock: %w", err)
 	}
-	defer lock.Release()
+	defer func(){
+  if releaseErr:=lock.Release();releaseErr!=nil{
+   if resultErr==nil{resultErr=fmt.Errorf("release operation lock: %w",releaseErr)
+   }else{resultErr=errors.Join(resultErr,fmt.Errorf("release operation lock: %w",releaseErr))}
+  }
+ }()
 
 	// Fail closed on ANY previous journal until an operator has inspected and
 	// archived the previous operation under an explicit recovery procedure.
