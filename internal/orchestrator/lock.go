@@ -31,6 +31,11 @@ func (j *Journal) Acquire() (*OperationLock, error) {
 		}
 		return nil, err
 	}
+	if err := recordLockOwner(file); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return nil, err
+	}
 	if err := file.Sync(); err != nil {
 		_ = file.Close()
 		_ = os.Remove(path)

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
+	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 	"github.com/spf13/cobra"
 )
@@ -86,5 +87,30 @@ func newOperationCmd() *cobra.Command {
 	}
 	reconcile.Flags().BoolVar(&confirmed, "ack-recovered", false, "Confirm independently verified recovery")
 	root.AddCommand(reconcile)
+	var offline bool
+	unlock := &cobra.Command{
+		Use: "clear-stale-lock <operation-id>",
+		Short: "Clear a verified stale Linux staging lock",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command,args []string) error {
+			if !offline {
+				return errors.New("--ack-offline required: independently verify all external commands have stopped")
+			}
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
+				return err
+			}
+			if !cfg.StagingExecution {
+				return errors.New("explicit staging configuration required")
+			}
+			journal, err := orchestrator.OpenJournal(cfg.StateDir)
+			if err != nil {
+				return err
+			}
+			return journal.ClearStaleLock(args[0])
+		},
+	}
+	unlock.Flags().BoolVar(&offline,"ack-offline",false,"Confirm external processes and remote mutations are stopped")
+	root.AddCommand(unlock)
 	return root
 }
