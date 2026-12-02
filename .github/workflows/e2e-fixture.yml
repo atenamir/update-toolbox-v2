@@ -1,0 +1,18 @@
+name: Disposable MariaDB fixture
+on:
+  push:
+    branches:
+      - feature/runtime-config-platform-foundation
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  database-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate fixture
+        run: docker compose -f tests/e2e/compose.yaml config --quiet
+      - name: Database failure and recovery fixture
+        run: bash tests/e2e/db-smoke.sh
