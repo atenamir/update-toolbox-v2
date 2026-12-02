@@ -89,10 +89,10 @@ func newOperationCmd() *cobra.Command {
 	root.AddCommand(reconcile)
 	var offline bool
 	unlock := &cobra.Command{
-		Use: "clear-stale-lock <operation-id>",
+		Use:   "clear-stale-lock <operation-id>",
 		Short: "Clear a verified stale Linux staging lock",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command,args []string) error {
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if !offline {
 				return errors.New("--ack-offline required: independently verify all external commands have stopped")
 			}
@@ -110,7 +110,7 @@ func newOperationCmd() *cobra.Command {
 			return journal.ClearStaleLock(args[0])
 		},
 	}
-	unlock.Flags().BoolVar(&offline,"ack-offline",false,"Confirm external processes and remote mutations are stopped")
+	unlock.Flags().BoolVar(&offline, "ack-offline", false, "Confirm external processes and remote mutations are stopped")
 	root.AddCommand(unlock)
 	return root
 }

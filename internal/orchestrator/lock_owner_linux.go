@@ -13,8 +13,8 @@ import (
 )
 
 type lockOwner struct {
-	PID int `json:"pid"`
-	BootID string `json:"boot_id"`
+	PID       int    `json:"pid"`
+	BootID    string `json:"boot_id"`
 	StartTime string `json:"start_time"`
 }
 
@@ -52,25 +52,25 @@ func recordLockOwner(file *os.File) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(file).Encode(lockOwner{PID:os.Getpid(), BootID:boot, StartTime:start})
+	return json.NewEncoder(file).Encode(lockOwner{PID: os.Getpid(), BootID: boot, StartTime: start})
 }
 
 func readLockOwner(file *os.File) (lockOwner, error) {
 	var owner lockOwner
-	data, err := io.ReadAll(io.LimitReader(file,4097))
+	data, err := io.ReadAll(io.LimitReader(file, 4097))
 	if err != nil {
 		return owner, err
 	}
-	if len(data)>4096 {
+	if len(data) > 4096 {
 		return owner, errors.New("oversized lock metadata")
 	}
-	if err := json.Unmarshal(data,&owner); err != nil {
+	if err := json.Unmarshal(data, &owner); err != nil {
 		return owner, err
 	}
 	if owner.PID <= 0 || owner.BootID == "" || owner.StartTime == "" {
 		return owner, errors.New("unverifiable lock owner")
 	}
-	return owner,nil
+	return owner, nil
 }
 
 // ClearStaleLock is an explicit offline recovery operation. The caller must
@@ -80,7 +80,7 @@ func (j *Journal) ClearStaleLock(expectedID string) error {
 	if j == nil || !validOperationID(expectedID) {
 		return errors.New("journal and exact operation ID required")
 	}
-	path := filepath.Join(j.dir,"operation.lock")
+	path := filepath.Join(j.dir, "operation.lock")
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -90,24 +90,24 @@ func (j *Journal) ClearStaleLock(expectedID string) error {
 	}
 	// Serialize competing recovery attempts on the existing inode, never
 	// remove a newly created replacement lock.
-	file, err := os.OpenFile(path,os.O_RDWR|syscall.O_NOFOLLOW,0)
+	file, err := os.OpenFile(path, os.O_RDWR|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	if err := syscall.Flock(int(file.Fd()),syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return fmt.Errorf("another recovery attempt holds the lock: %w",err)
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fmt.Errorf("another recovery attempt holds the lock: %w", err)
 	}
 	opened, err := file.Stat()
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(info,opened) {
+	if !os.SameFile(info, opened) {
 		return errors.New("lock changed during open")
 	}
 	owner, err := readLockOwner(file)
 	if err != nil {
-		return fmt.Errorf("cannot safely identify stale owner: %w",err)
+		return fmt.Errorf("cannot safely identify stale owner: %w", err)
 	}
 	boot, err := bootID()
 	if err != nil {
@@ -118,8 +118,8 @@ func (j *Journal) ClearStaleLock(expectedID string) error {
 		if err == nil && start == owner.StartTime {
 			return errors.New("lock owner is still present; refusing recovery")
 		}
-		if err != nil && !errors.Is(err,os.ErrNotExist) {
-			return fmt.Errorf("cannot establish lock owner death: %w",err)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("cannot establish lock owner death: %w", err)
 		}
 	}
 	id, _, err := j.Load()
@@ -133,7 +133,7 @@ func (j *Journal) ClearStaleLock(expectedID string) error {
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(opened,current) {
+	if !os.SameFile(opened, current) {
 		return errors.New("lock was replaced during recovery")
 	}
 	if err := os.Remove(path); err != nil {
