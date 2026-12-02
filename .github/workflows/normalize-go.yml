@@ -5,6 +5,10 @@ on:
     branches:
       - feature/runtime-config-platform-foundation
 
+concurrency:
+  group: gofmt-feature
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
