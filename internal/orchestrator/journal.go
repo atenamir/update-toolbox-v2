@@ -118,9 +118,11 @@ func validateRecordedState(s ExecutionSnapshot) error {
 			return errors.New("pending execution already started")
 		}
 	case ExecutionRunning:
-		if running != 1 && !(running == 0 && last == StatusSucceeded) {
-			return errors.New("invalid running execution")
-		}
+  // Between steps the previous step is succeeded, the next is pending,
+  // and there is no currently running step. This is a valid checkpoint.
+  if failed!=0 || (running==0 && (s.Steps[0].Status!=StatusSucceeded || last==StatusSucceeded)) {
+   return errors.New("invalid running execution")
+  }
 	case ExecutionFailed:
 		if failed != 1 {
 			return errors.New("failed execution missing failed step")
