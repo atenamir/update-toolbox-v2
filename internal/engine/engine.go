@@ -1,0 +1,79 @@
+// Package engine coordinates verified update steps and persists each transition.
+// Specific host/Docker service operations are injected and must provide their
+// own idempotency, backup and rollback guarantees.
+package engine
+
+import (
+ "context"
+ "errors"
+ "fmt"
+ "os"
+ "strings"
+
+ "github.com/atenamir/update-toolbox-v2/internal/orchestrator"
+)
+
+// StepRunner performs exactly one authorized step. Implementations must not
+// accept arbitrary untrusted shell strings. Real runners are not wired yet.
+type StepRunner interface {
+ RunStep(context.Context,orchestrator.Step)error
+}
+
+type Result struct {
+ OperationID string `json:"operation_id"`
+ State orchestrator.ExecutionSnapshot `json:"state"`
+}
+
+// ExecuteVerifiedPlan persists pending, running, completed and failed step
+// states around a supplied plan. It never silently resumes an interrupted or
+// failed operation and never deletes stale locks automatically. The caller must
+// have authenticated the artifact, checked host+installed versions and
+// assembled a plan immediately before calling this function.
+func ExecuteVerifiedPlan(
+ ctx context.Context,journal *orchestrator.Journal,
+ plan orchestrator.ExecutionPlan,runner StepRunner,
+)(Result,error){
+ var zero Result
+ if ctx==nil || runner==nil || journal==nil{return zero,errors.New("context, journal and step runner are required")}
+ if err:=ctx.Err();err!=nil{return zero,err}
+ manager,err:=orchestrator.NewStateManager(plan)
+ if err!=nil{return zero,err}
+ lock,err:=journal.Acquire()
+ if err!=nil{return zero,fmt.Errorf("acquire operation lock: %w",err)}
+ defer lock.Release()
+
+ // Fail closed on ANY previous journal until an operator has inspected and
+ // archived the previous operation under an explicit recovery procedure.
+ if oldID,old,err:=journal.Load();err==nil{
+  return zero,fmt.Errorf("previous operation %q (%s) requires reconciliation before a new run",oldID,old.Status)
+ }else if !errors.Is(err,os.ErrNotExist) {
+  return zero,fmt.Errorf("cannot safely read previous operation journal: %w",err)
+ }
+
+ id,err:=orchestrator.NewOperationID()
+ if err!=nil{return zero,err}
+ if err:=journal.Save(lock,id,manager.Snapshot());err!=nil{return zero,err}
+ for _,step:=range plan.Steps {
+  if err:=ctx.Err();err!=nil{return Result{OperationID:id,State:manager.Snapshot()},err}
+  if err:=manager.StartStep(step.Number);err!=nil{return Result{OperationID:id,State:manager.Snapshot()},err}
+  if err:=journal.Save(lock,id,manager.Snapshot());err!=nil{return Result{OperationID:id,State:manager.Snapshot()},err}
+
+  runErr:=runner.RunStep(ctx,step)
+  if runErr!=nil{
+   // Avoid persisting full, potentially credential-bearing command output.
+   safeErr:=errors.New("step execution failed; consult protected service logs")
+   if failErr:=manager.FailStep(step.Number,safeErr);failErr!=nil{return Result{OperationID:id,State:manager.Snapshot()},failErr}
+   if saveErr:=journal.Save(lock,id,manager.Snapshot());saveErr!=nil{
+    return Result{OperationID:id,State:manager.Snapshot()},fmt.Errorf("step failed and journal persistence failed: %w",saveErr)
+   }
+   return Result{OperationID:id,State:manager.Snapshot()},fmt.Errorf("step %d %s/%s: %w",step.Number,step.Component,step.Action,runErr)
+  }
+  if err:=manager.SucceedStep(step.Number);err!=nil{return Result{OperationID:id,State:manager.Snapshot()},err}
+  if err:=journal.Save(lock,id,manager.Snapshot());err!=nil{return Result{OperationID:id,State:manager.Snapshot()},err}
+ }
+ result:=Result{OperationID:id,State:manager.Snapshot()}
+ if result.State.Status!=orchestrator.ExecutionSucceeded{
+  return result,fmt.Errorf("execution did not complete successfully: %s",strings.TrimSpace(string(result.State.Status)))
+ }
+ return result,nil
+}
