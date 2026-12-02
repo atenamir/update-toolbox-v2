@@ -2,15 +2,9 @@ package dbbackup
 
 import (
  "context"
- "crypto/sha256"
- "encoding/hex"
- "encoding/json"
  "errors"
- "fmt"
- "io"
  "os"
  "os/exec"
- "path/filepath"
  "runtime"
  "strings"
 )
@@ -33,14 +27,6 @@ func NativeDump(ctx context.Context, r NativeRequest) (Result,error) {
  if !databasePattern.MatchString(r.Database){return zero,errors.New("invalid database name")}
  if !databasePattern.MatchString(r.Username){return zero,errors.New("invalid database username")}
 
- directory,err:=os.MkdirTemp("/tmp","toolbox-native-dbbackup-*")
- if err!=nil{return zero,fmt.Errorf("create native dump directory: %w",err)}
- complete:=false
- defer func(){if !complete{_ = os.RemoveAll(directory)}}()
- outputPath:=filepath.Join(directory,"database.sql")
- output,err:=os.OpenFile(outputPath,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
- if err!=nil{return zero,fmt.Errorf("create SQL output: %w",err)}
- hash:=sha256.New()
  args:=[]string{
   "--protocol=socket",
   "--single-transaction","--quick",
@@ -48,40 +34,9 @@ func NativeDump(ctx context.Context, r NativeRequest) (Result,error) {
   "--",r.Database,
  }
  cmd:=exec.CommandContext(ctx,"mariadb-dump",args...)
- // Explicitly disable using a remotely supplied DB password. The MariaDB
- // client may still read *local* option files; lab operators control those.
+ // The local Unix socket selects the authenticated OS principal.
  cmd.Env=filteredNativeEnv(os.Environ())
- cmd.Stdout=io.MultiWriter(output,hash)
- var stderr limitedStderr
- cmd.Stderr=&stderr
- runErr:=cmd.Run()
- syncErr:=output.Sync()
- closeErr:=output.Close()
- if runErr!=nil{
-  msg:=strings.TrimSpace(stderr.String())
-  if len(msg)>300{msg=msg[:300]}
-  if msg==""{return zero,fmt.Errorf("native mariadb-dump failed: %w",runErr)}
-  return zero,fmt.Errorf("native mariadb-dump failed: %w (%s)",runErr,msg)
- }
- if syncErr!=nil{return zero,fmt.Errorf("sync SQL dump: %w",syncErr)}
- if closeErr!=nil{return zero,fmt.Errorf("close SQL dump: %w",closeErr)}
- st,err:=os.Stat(outputPath)
- if err!=nil{return zero,err}
- if st.Size()==0{return zero,errors.New("native database dump was empty")}
- digest:=hex.EncodeToString(hash.Sum(nil))
- metadata:=dumpMetadata{FormatVersion:1,SHA256:digest,Size:st.Size()}
- data,err:=json.MarshalIndent(metadata,"","  ")
- if err!=nil{return zero,err}
- meta,err:=os.OpenFile(filepath.Join(directory,"integrity.json"),os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
- if err!=nil{return zero,err}
- _,writeErr:=meta.Write(append(data,'\n'))
- if writeErr==nil{writeErr=meta.Sync()}
- metaCloseErr:=meta.Close()
- if writeErr!=nil{return zero,writeErr}
- if metaCloseErr!=nil{return zero,metaCloseErr}
- if err:=Verify(directory);err!=nil{return zero,fmt.Errorf("verify native dump: %w",err)}
- complete=true
- return Result{Directory:directory,SQLPath:outputPath,SHA256:digest,Size:st.Size()},nil
+ return writeVerifiedDump(ctx,"toolbox-native-dbbackup-*",cmd,"","native mariadb-dump")
 }
 
 // Strip inherited credential environment variables so that the local socket
