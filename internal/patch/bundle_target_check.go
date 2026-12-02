@@ -24,17 +24,31 @@ func ReadVerifiedBundleManifest(bundlePath string) (BundleManifest, error) {
 
 // ReadVerifiedBundleIdentity returns the manifest and SHA256 of the same verified private snapshot.
 func ReadVerifiedBundleIdentity(bundlePath string) (BundleManifest, string, error) {
-	// Verify and inspect the same private bundle bytes. Never verify one
-	// mutable path and parse a separate reread of that path.
-	workdir, err := os.MkdirTemp("", "toolbox-bundle-inspection-*")
+	snapshot, cleanup, err := CaptureBundleSnapshot(bundlePath)
 	if err != nil {
 		return BundleManifest{}, "", err
 	}
-	defer os.RemoveAll(workdir)
+	defer cleanup()
+	return readBundleIdentity(snapshot)
+}
+
+// CaptureBundleSnapshot gives the caller a private, bounded artifact copy.
+// The caller owns its lifetime and must verify it before any execution.
+func CaptureBundleSnapshot(bundlePath string) (string, func(), error) {
+	workdir, err := os.MkdirTemp("", "toolbox-bundle-inspection-*")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(workdir) }
 	snapshot := filepath.Join(workdir, "verified-bundle.tar.gz")
 	if err := copyBundleForInspection(bundlePath, snapshot); err != nil {
-		return BundleManifest{}, "", fmt.Errorf("capture bundle for inspection: %w", err)
+		cleanup()
+		return "", nil, fmt.Errorf("capture bundle for inspection: %w", err)
 	}
+	return snapshot, cleanup, nil
+}
+
+func readBundleIdentity(snapshot string) (BundleManifest, string, error) {
 	if err := VerifyMultiComponentPackage(snapshot); err != nil {
 		return BundleManifest{}, "", fmt.Errorf("verify bundle snapshot: %w", err)
 	}

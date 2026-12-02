@@ -11,6 +11,7 @@ import (
 
 	"github.com/atenamir/update-toolbox-v2/internal/engine"
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
+	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 	"github.com/atenamir/update-toolbox-v2/internal/servicebackup"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
@@ -41,6 +42,19 @@ func (s Service) RunLabWorkflow(ctx context.Context, cfg runtimeconfig.Config, r
 	}
 	if !plan.V1Coverage.Complete {
 		return zero, fmt.Errorf("unsafe V1 workflow for %q: exact stage order required (%d missing command stages)", r.Workflow.Component, len(plan.V1Coverage.Missing))
+	}
+	snapshot, cleanup, err := patch.CaptureBundleSnapshot(r.Workflow.Preflight.BundlePath)
+	if err != nil {
+		return zero, err
+	}
+	defer cleanup()
+	r.Workflow.Preflight.BundlePath = snapshot
+	for i := range plan.Commands.Steps {
+		for j, arg := range plan.Commands.Steps[i].Args {
+			if arg == "{bundle_snapshot}" {
+				plan.Commands.Steps[i].Args[j] = snapshot
+			}
+		}
 	}
 	backup, err := servicebackup.Verify(r.BackupDir)
 	if err != nil {

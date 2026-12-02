@@ -199,15 +199,17 @@ func Verify(dir string) error {
 	if err != nil {
 		return err
 	}
-	if !opened.Mode().IsRegular() {
-		return errors.New("opened SQL dump is not regular")
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() != meta.Size {
+		return errors.New("SQL dump integrity mismatch")
 	}
 	hash := sha256.New()
-	n, err := io.Copy(hash, f)
+	n, err := io.CopyN(hash, f, meta.Size)
 	if err != nil {
 		return err
 	}
-	if n != meta.Size || hex.EncodeToString(hash.Sum(nil)) != meta.SHA256 {
+	var extra [1]byte
+	count, endErr := f.Read(extra[:])
+	if count != 0 || endErr != io.EOF || n != meta.Size || hex.EncodeToString(hash.Sum(nil)) != meta.SHA256 {
 		return errors.New("SQL dump integrity mismatch")
 	}
 	return nil
