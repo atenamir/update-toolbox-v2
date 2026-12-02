@@ -86,6 +86,8 @@ func Run(ctx context.Context, plan Plan, onStep func(index int, phase string) er
 		}
 		stepCtx, cancel := context.WithTimeout(ctx, time.Duration(step.TimeoutSeconds)*time.Second)
 		command := exec.CommandContext(stepCtx, step.Executable, step.Args...)
+		configureProcess(command)
+		command.WaitDelay = 2 * time.Second
 		// Avoid accidentally executing with inherited shell code; all args
 		// are explicit and sourced from a trusted local configuration.
 		var stderr limitedOutput
