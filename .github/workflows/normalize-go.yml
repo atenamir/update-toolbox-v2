@@ -1,0 +1,33 @@
+name: Normalize Go formatting on feature branch
+
+on:
+  push:
+    branches:
+      - feature/runtime-config-platform-foundation
+
+permissions:
+  contents: write
+
+jobs:
+  gofmt:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/runtime-config-platform-foundation
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Apply gofmt
+        run: gofmt -w cmd internal main.go
+      - name: Commit only formatting changes
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- cmd internal main.go
+            git commit -m "style: gofmt all Go sources and tests"
+            git push origin HEAD:feature/runtime-config-platform-foundation
+          fi
