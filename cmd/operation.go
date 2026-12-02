@@ -1,0 +1,45 @@
+package cmd
+
+import (
+ "encoding/json"
+
+ "github.com/atenamir/update-toolbox-v2/internal/application"
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+ "github.com/spf13/cobra"
+)
+
+// newOperationCmd inspects persisted update state; it never mutates an
+// interrupted journal or removes a stale lock automatically.
+func newOperationCmd()*cobra.Command{
+ var configPath string
+ root:=&cobra.Command{
+  Use:"operation",
+  Short:"Inspect durable execution status and archived successful operations",
+ }
+ root.PersistentFlags().StringVar(&configPath,"config","","Trusted JSON runtime configuration")
+ root.AddCommand(&cobra.Command{
+  Use:"status",
+  Short:"Show the current operation from the host journal",
+  Args:cobra.NoArgs,
+  RunE:func(cmd *cobra.Command,args []string)error{
+   cfg,err:=runtimeconfig.Load(configPath)
+   if err!=nil{return err}
+   status,err:=application.CurrentOperation(cfg)
+   if err!=nil{return err}
+   return json.NewEncoder(cmd.OutOrStdout()).Encode(status)
+  },
+ })
+ root.AddCommand(&cobra.Command{
+  Use:"history <operation-id>",
+  Short:"Show an archived successful execution by exact ID",
+  Args:cobra.ExactArgs(1),
+  RunE:func(cmd *cobra.Command,args []string)error{
+   cfg,err:=runtimeconfig.Load(configPath)
+   if err!=nil{return err}
+   status,err:=application.CompletedOperation(cfg,args[0])
+   if err!=nil{return err}
+   return json.NewEncoder(cmd.OutOrStdout()).Encode(status)
+  },
+ })
+ return root
+}
