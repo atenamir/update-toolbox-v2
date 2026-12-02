@@ -16,15 +16,15 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
-	Target       Target              `json:"target"`
-	BackupDir    string              `json:"backup_dir"`
-	StateDir     string              `json:"state_dir,omitempty"`
-	BundleRoot   string              `json:"bundle_root,omitempty"`
-	VersionFiles map[string]string   `json:"version_files,omitempty"`
-	MaxParallel  int                 `json:"max_parallel"`
-	Commands     map[string]Command  `json:"commands,omitempty"`
-	Workflows    map[string][]string `json:"workflows,omitempty"`
- Services map[string]ServiceInventory `json:"services,omitempty"`
+	Target       Target                      `json:"target"`
+	BackupDir    string                      `json:"backup_dir"`
+	StateDir     string                      `json:"state_dir,omitempty"`
+	BundleRoot   string                      `json:"bundle_root,omitempty"`
+	VersionFiles map[string]string           `json:"version_files,omitempty"`
+	MaxParallel  int                         `json:"max_parallel"`
+	Commands     map[string]Command          `json:"commands,omitempty"`
+	Workflows    map[string][]string         `json:"workflows,omitempty"`
+	Services     map[string]ServiceInventory `json:"services,omitempty"`
 }
 
 type Target struct {
@@ -247,8 +247,10 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	if err:=c.validateServiceInventory();err!=nil{return err}
- return nil
+	if err := c.validateServiceInventory(); err != nil {
+		return err
+	}
+	return nil
 }
 
 // Host identifies the machine running the CLI/API; it is not the package target.
