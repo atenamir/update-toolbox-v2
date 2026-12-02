@@ -60,6 +60,20 @@ func (l *OperationLock) Release()error{
  if !current.Mode().IsRegular() || !os.SameFile(opened,current){
   return errors.New("operation lock was replaced; refuse to remove it")
  }
+ // Windows does not permit deleting a file still opened without shared
+ // delete access. Close the descriptor first after identity validation.
+ // Other OSes retain an open descriptor until unlink is complete.
+ if runtime.GOOS=="windows" {
+  if err:=l.file.Close();err!=nil{return err}
+  l.file=nil
+  // Recheck identity after close; if replaced, do not delete it.
+  current,err=os.Lstat(l.path)
+  if err!=nil{return err}
+  if !os.SameFile(opened,current){return errors.New("operation lock replaced after close")}
+  if err:=os.Remove(l.path);err!=nil{return err}
+  l.released=true
+  return nil
+ }
  if err:=os.Remove(l.path);err!=nil{return err}
  l.released=true
  closeErr:=l.file.Close()
