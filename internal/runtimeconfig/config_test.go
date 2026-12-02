@@ -87,3 +87,16 @@ func TestLinuxTargetBackupPathIsHostIndependent(t *testing.T) {
   }
  }
 }
+
+func TestJSONWorkflowReferencesConfiguredCommands(t *testing.T){
+ c:=Default()
+ c.Commands=map[string]Command{"baadbaan.clear":{Executable:"/usr/bin/docker",Args:[]string{"compose","ps"}}}
+ c.Workflows=map[string][]string{"baadbaan":{"baadbaan.clear"}}
+ if err:=c.Validate();err!=nil{t.Fatalf("expected valid JSON commands: %v",err)}
+ c.Workflows=map[string][]string{"baadbaan":{"missing"}}
+ if err:=c.Validate();err==nil{t.Fatal("undefined workflow command accepted")}
+ c.Workflows=map[string][]string{"baadbaan":{"baadbaan.clear","baadbaan.clear"}}
+ if err:=c.Validate();err==nil{t.Fatal("duplicate workflow command accepted")}
+ c.Workflows=map[string][]string{"not-a-component":{"baadbaan.clear"}}
+ if err:=c.Validate();err==nil{t.Fatal("unsupported workflow component accepted")}
+}
