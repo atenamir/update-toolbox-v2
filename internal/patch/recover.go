@@ -20,9 +20,11 @@ func RecoverPatchToCopy(
 		return "", fmt.Errorf("installation and backup paths are required")
 	}
 
- // Recovery consumes the same verified manifest bytes; do not reopen it.
- manifest,err:=readVerifiedBackupManifest(backupDir)
- if err!=nil{return "",fmt.Errorf("verify backup before recovery: %w",err)}
+	// Recovery consumes the same verified manifest bytes; do not reopen it.
+	manifest, err := readVerifiedBackupManifest(backupDir)
+	if err != nil {
+		return "", fmt.Errorf("verify backup before recovery: %w", err)
+	}
 
 	for _, file := range manifest.Files {
 		if strings.EqualFold(file.Path, "version.txt") {

@@ -49,9 +49,11 @@ func validPatchPath(name string) bool {
 
 // ValidatePatchManifest checks archive metadata before writing.
 func ValidatePatchManifest(manifest PatchManifest) error {
- if manifest.Target != nil {
-  if err := manifest.Target.Validate();err!=nil {return fmt.Errorf("invalid patch target: %w",err)}
- }
+	if manifest.Target != nil {
+		if err := manifest.Target.Validate(); err != nil {
+			return fmt.Errorf("invalid patch target: %w", err)
+		}
+	}
 	if strings.TrimSpace(manifest.FromVersion) == "" ||
 		strings.TrimSpace(manifest.ToVersion) == "" {
 		return fmt.Errorf("source and target versions are required")
