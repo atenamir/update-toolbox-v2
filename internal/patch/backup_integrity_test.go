@@ -61,3 +61,33 @@ func TestBackupIntegrityRejectsSymlinkedFile(t *testing.T){
  }
  if err:=VerifyBackupIntegrity(backup);err==nil{t.Fatal("expected symlink to fail")}
 }
+
+func TestBackupIntegrityRejectsOversizedIndex(t *testing.T) {
+ backup:=integrityTestBackup(t)
+ path:=filepath.Join(backup,"integrity.json")
+ file,err:=os.OpenFile(path,os.O_WRONLY|os.O_TRUNC,0600)
+ if err!=nil{t.Fatal(err)}
+ if err:=file.Truncate(maxBackupIndexSize+1);err!=nil{_ = file.Close();t.Fatal(err)}
+ if err:=file.Close();err!=nil{t.Fatal(err)}
+ if err:=VerifyBackupIntegrity(backup);err==nil || !strings.Contains(err.Error(),"size limit"){
+  t.Fatalf("expected size limit rejection, got %v",err)
+ }
+}
+
+func TestBackupIntegrityRejectsSymlinkManifest(t *testing.T) {
+ backup:=integrityTestBackup(t)
+ path:=filepath.Join(backup,"manifest.json")
+ original:=filepath.Join(backup,"manifest-copy.json")
+ if err:=os.Rename(path,original);err!=nil{t.Fatal(err)}
+ if err:=os.Symlink(original,path);err!=nil{t.Skipf("symlink unavailable: %v",err)}
+ if err:=VerifyBackupIntegrity(backup);err==nil{t.Fatal("expected symlink manifest rejection")}
+}
+
+func TestVerifiedManifestMatchesWrittenManifest(t *testing.T) {
+ backup:=integrityTestBackup(t)
+ manifest,err:=readVerifiedBackupManifest(backup)
+ if err!=nil{t.Fatal(err)}
+ if manifest.FromVersion!="v1.0.0" || manifest.ToVersion!="v1.1.0" || len(manifest.Files)!=2{
+  t.Fatalf("unexpected verified manifest: %+v",manifest)
+ }
+}
