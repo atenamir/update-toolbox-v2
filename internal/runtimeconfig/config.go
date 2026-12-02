@@ -18,9 +18,9 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
-	StagingExecution bool   `json:"staging_execution,omitempty"`
-	BundlePublicKey  string `json:"bundle_public_key,omitempty"`
-	RequireBundleSignature bool `json:"require_bundle_signature,omitempty"`
+	StagingExecution       bool   `json:"staging_execution,omitempty"`
+	BundlePublicKey        string `json:"bundle_public_key,omitempty"`
+	RequireBundleSignature bool   `json:"require_bundle_signature,omitempty"`
 
 	Target       Target                      `json:"target"`
 	BackupDir    string                      `json:"backup_dir"`
