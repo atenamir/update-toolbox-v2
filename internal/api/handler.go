@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -111,7 +113,15 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 					return
 				}
 				defer cleanup()
-				result, err := service.RunStagingUpdate(r.Context(), *cfg, scoped.BundlePath)
+				// Keep the normal server write timeout for read-only endpoints.
+				// This explicitly enabled staging route has a bounded longer deadline.
+				if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+					http.Error(w, "cannot configure update deadline", http.StatusInternalServerError)
+					return
+				}
+				ctx, cancel := context.WithTimeout(r.Context(), 25*time.Minute)
+				defer cancel()
+				result, err := service.RunStagingUpdate(ctx, *cfg, scoped.BundlePath)
 				if err != nil {
 					http.Error(w, "staging update failed; inspect operation state", http.StatusConflict)
 					return
