@@ -1,0 +1,92 @@
+package application
+
+import (
+ "context"
+ "errors"
+ "fmt"
+ "os"
+ "path/filepath"
+ "runtime"
+ "strings"
+
+ "github.com/atenamir/update-toolbox-v2/internal/engine"
+ "github.com/atenamir/update-toolbox-v2/internal/orchestrator"
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+ "github.com/atenamir/update-toolbox-v2/internal/servicebackup"
+ "github.com/atenamir/update-toolbox-v2/internal/workflow"
+)
+
+type LabWorkflowRequest struct {
+ Workflow WorkflowPlanRequest
+ BackupDir string
+}
+
+// RunLabWorkflow is an explicitly gated WSL laboratory command-execution test,
+// not an update/rollback implementation. It verifies the bundle versions and
+// complete pre-existing service backup before running trusted JSON commands.
+func (s Service) RunLabWorkflow(ctx context.Context,cfg runtimeconfig.Config,r LabWorkflowRequest)(engine.Result,error){
+ var zero engine.Result
+ if ctx==nil{return zero,errors.New("context required")}
+ if runtime.GOOS!="linux" || !runningUnderWSL(){
+  return zero,errors.New("configured command execution currently restricted to isolated Linux WSL lab")
+ }
+ if cfg.StateDir==""{return zero,errors.New("persistent state_dir must be configured")}
+ plan,err:=s.PlanWorkflow(ctx,cfg,r.Workflow)
+ if err!=nil{return zero,err}
+ backup,err:=servicebackup.Verify(r.BackupDir)
+ if err!=nil{return zero,fmt.Errorf("verify complete service backup: %w",err)}
+ if backup.Service!=r.Workflow.Component {
+  return zero,fmt.Errorf("backup service %q differs from requested component",backup.Service)
+ }
+ journal,err:=orchestrator.OpenJournal(cfg.StateDir)
+ if err!=nil{return zero,err}
+ steps:=make([]orchestrator.Step,0,len(plan.Commands.Steps)+3)
+ add:=func(action orchestrator.Action,name string){
+  steps=append(steps,orchestrator.Step{Number:len(steps)+1,
+   Component:r.Workflow.Component,Action:action,Command:name})
+ }
+ add(orchestrator.ActionPreflight,"")
+ add(orchestrator.ActionBackup,"")
+ for _,command:=range plan.Commands.Steps{add(orchestrator.ActionApply,command.Name)}
+ add(orchestrator.ActionVerify,"")
+ execPlan:=orchestrator.ExecutionPlan{
+  FromVersion:plan.Preflight.FromVersion,ToVersion:plan.Preflight.ToVersion,Steps:steps,
+ }
+ return engine.ExecuteVerifiedPlan(ctx,journal,execPlan,&labRunner{
+  commands:plan.Commands,backupDir:r.BackupDir,
+ })
+}
+
+func runningUnderWSL()bool{
+ file,err:=os.ReadFile("/proc/sys/kernel/osrelease")
+ if err!=nil{return false}
+ return strings.Contains(strings.ToLower(string(file)),"microsoft")
+}
+
+type labRunner struct {
+ commands workflow.Plan
+ backupDir string
+}
+
+func (l *labRunner)RunStep(ctx context.Context,step orchestrator.Step)error {
+ switch step.Action {
+ case orchestrator.ActionPreflight:
+  return nil // No-downgrade preflight already checked by PlanWorkflow.
+ case orchestrator.ActionBackup,orchestrator.ActionVerify:
+  _,err:=servicebackup.Verify(l.backupDir)
+  return err
+ case orchestrator.ActionApply:
+  for _,command:=range l.commands.Steps{
+   if command.Name==step.Command{
+    return workflow.Run(ctx,workflow.Plan{Component:l.commands.Component,
+     Steps:[]workflow.Step{command}},nil)
+   }
+  }
+  return fmt.Errorf("unrecognized command %q",step.Command)
+ default:
+  return fmt.Errorf("unsupported laboratory action %q",step.Action)
+ }
+}
+
+// Keep the lab runner independent of the host application's Docker mount path.
+var _ = filepath.Separator
