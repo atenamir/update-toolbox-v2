@@ -19,6 +19,19 @@ import (
 // cannot silently discard the only copy of a completed record. Repeating an
 // interrupted archive is safe only when the old record is byte-identical.
 func (j *Journal) ArchiveSucceeded(lock *OperationLock) error {
+	return j.archive(lock, "", false)
+}
+
+// ArchiveReconciled preserves an unresolved execution separately after the
+// application has verified compensation and the operator has confirmed health.
+func (j *Journal) ArchiveReconciled(lock *OperationLock, expectedID string) error {
+	if !validOperationID(expectedID) {
+		return errors.New("invalid reconciliation operation ID")
+	}
+	return j.archive(lock, expectedID, true)
+}
+
+func (j *Journal) archive(lock *OperationLock, expectedID string, reconciled bool) error {
 	if j == nil || lock == nil {
 		return errors.New("journal and lock required")
 	}
@@ -42,10 +55,16 @@ func (j *Journal) ArchiveSucceeded(lock *OperationLock) error {
 	if err != nil {
 		return err
 	}
-	if state.Status != ExecutionSucceeded {
+	directory := "history"
+	if reconciled {
+		if id != expectedID || state.Status == ExecutionSucceeded {
+			return errors.New("only the exact unresolved operation may be reconciled")
+		}
+		directory = "reconciled"
+	} else if state.Status != ExecutionSucceeded {
 		return fmt.Errorf("operation %q is %s; manual reconciliation required", id, state.Status)
 	}
-	archiveDir := filepath.Join(j.dir, "history")
+	archiveDir := filepath.Join(j.dir, directory)
 	if err := os.MkdirAll(archiveDir, 0700); err != nil {
 		return err
 	}

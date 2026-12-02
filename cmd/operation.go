@@ -68,5 +68,23 @@ func newOperationCmd() *cobra.Command {
 	}
 	recover.Flags().BoolVar(&acknowledge, "ack-offline", false, "Confirm previous execution and external commands are stopped")
 	root.AddCommand(recover)
+	var confirmed bool
+	reconcile := &cobra.Command{
+		Use: "reconcile-staging <operation-id>",
+		Short: "Archive a compensated staging failure after independent health verification",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !confirmed {
+				return errors.New("--ack-recovered required: independently verify restored files, database and service health")
+			}
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
+				return err
+			}
+			return application.ReconcileStagingOperation(cfg, args[0])
+		},
+	}
+	reconcile.Flags().BoolVar(&confirmed, "ack-recovered", false, "Confirm independently verified recovery")
+	root.AddCommand(reconcile)
 	return root
 }

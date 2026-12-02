@@ -95,7 +95,10 @@ func readRecoveryPlan(root *os.Root, name string) (recoveryPlan, error) {
 	if len(data) > recoveryPlanLimit {
 		return p, errors.New("recovery plan too large")
 	}
-	return p, json.Unmarshal(data, &p)
+	if err := json.Unmarshal(data, &p); err != nil {
+		return recoveryPlan{}, err
+	}
+	return p, nil
 }
 
 // RecoverStagingOperation reconstructs compensation from a durable journal.
@@ -124,38 +127,9 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	if current != id || state.Status == orchestrator.ExecutionSucceeded {
 		return errors.New("only the exact unresolved operation can be recovered")
 	}
-	root, err := os.OpenRoot(cfg.StateDir)
+	p, workspace, err := findRecoveryWorkspace(cfg.StateDir, id)
 	if err != nil {
 		return err
-	}
-	defer root.Close()
-	entries, err := os.ReadDir(cfg.StateDir)
-	if err != nil {
-		return err
-	}
-	var p recoveryPlan
-	var workspace string
-	for _, entry := range entries {
-		if !entry.IsDir() || len(entry.Name()) < 7 || entry.Name()[:7] != "update-" {
-			continue
-		}
-		candidate, err := readRecoveryPlan(root, filepath.Join(entry.Name(), "recovery-plan.json"))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if candidate.OperationID == id {
-			if workspace != "" {
-				return errors.New("multiple recovery workspaces match the operation")
-			}
-			p = candidate
-			workspace = filepath.Join(cfg.StateDir, entry.Name())
-		}
-	}
-	if workspace == "" {
-		return errors.New("durable recovery plan unavailable")
 	}
 	r := stagingRunner{workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
 		sources: p.Sources, commands: p.Commands}
@@ -183,4 +157,83 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	// The journal remains unresolved until independently inspected. Never
 	// represent a failed update as successful merely because compensation ran.
 	return r.RecoverFailure(ctx)
+}
+
+func findRecoveryWorkspace(stateDir, id string) (p recoveryPlan, workspace string, resultErr error) {
+	root, err := os.OpenRoot(stateDir)
+	if err != nil {
+		return p, "", err
+	}
+	defer root.Close()
+	entries, err := os.ReadDir(cfg.StateDir)
+	if err != nil {
+		return p, "", err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || len(entry.Name()) < 7 || entry.Name()[:7] != "update-" {
+			continue
+		}
+		candidate, err := readRecoveryPlan(root, filepath.Join(entry.Name(), "recovery-plan.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return p, "", err
+		}
+		if candidate.OperationID == id {
+			if workspace != "" {
+				return p, "", errors.New("multiple recovery workspaces match the operation")
+			}
+			p = candidate
+			workspace = filepath.Join(cfg.StateDir, entry.Name())
+		}
+	}
+	if workspace == "" {
+		return p, "", errors.New("durable recovery plan unavailable")
+	}
+	return p, workspace, nil
+}
+
+// ReconcileStagingOperation requires a completed compensation receipt plus
+// an operator's independent health inspection. It preserves the failed
+// execution in a distinct archive instead of rewriting history.
+func ReconcileStagingOperation(cfg runtimeconfig.Config, id string) (resultErr error) {
+	if runtime.GOOS != "linux" || !cfg.StagingExecution {
+		return errors.New("reconciliation requires Linux staging configuration")
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	journal, err := orchestrator.OpenJournal(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	lock, err := journal.Acquire()
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, lock.Release()) }()
+	current, state, err := journal.Load()
+	if err != nil {
+		return err
+	}
+	if current != id || state.Status == orchestrator.ExecutionSucceeded {
+		return errors.New("only the exact unresolved operation can be reconciled")
+	}
+	_, workspace, err := findRecoveryWorkspace(cfg.StateDir, id)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(filepath.Join(workspace, "recovery-status.txt"))
+	if err != nil {
+		return err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(f, 256))
+	if err := errors.Join(readErr, f.Close()); err != nil {
+		return err
+	}
+	if string(data) != "compensation completed; manual reconciliation required\n" {
+		return errors.New("successful compensation receipt required")
+	}
+	return journal.ArchiveReconciled(lock, id)
 }

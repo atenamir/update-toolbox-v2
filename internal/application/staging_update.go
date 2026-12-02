@@ -261,7 +261,7 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 			}
 		}
 	}
-	if len(r.entered) != 0 {
+	{
 		status := "compensation completed; manual reconciliation required\n"
 		if recoveryErr != nil {
 			status = "compensation failed; manual reconciliation required\n"

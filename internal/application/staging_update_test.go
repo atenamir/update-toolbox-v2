@@ -98,6 +98,20 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			if err != nil || string(got) != want {
 				t.Fatalf("version=%q err=%v want=%q", got, err, want)
 			}
+			if fail {
+				if err := ReconcileStagingOperation(cfg, "wrong-operation"); err == nil {
+					t.Fatal("wrong reconciliation ID accepted")
+				}
+				if err := ReconcileStagingOperation(cfg, result.OperationID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := CurrentOperation(cfg); !os.IsNotExist(err) {
+					t.Fatalf("reconciled operation still current: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(state, "reconciled", result.OperationID+".json")); err != nil {
+					t.Fatal(err)
+				}
+			}
 		})
 	}
 }
