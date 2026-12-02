@@ -24,6 +24,7 @@ type Config struct {
 	MaxParallel  int                 `json:"max_parallel"`
 	Commands     map[string]Command  `json:"commands,omitempty"`
 	Workflows    map[string][]string `json:"workflows,omitempty"`
+ Services map[string]ServiceInventory `json:"services,omitempty"`
 }
 
 type Target struct {
@@ -246,7 +247,8 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	return nil
+	if err:=c.validateServiceInventory();err!=nil{return err}
+ return nil
 }
 
 // Host identifies the machine running the CLI/API; it is not the package target.
