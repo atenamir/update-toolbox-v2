@@ -1,0 +1,251 @@
+// Package servicebackup builds a disposable, verified SQL + storage/app snapshot.
+// No command in this package performs a customer restore or modifies the source.
+package servicebackup
+
+import (
+ "context"
+ "crypto/sha256"
+ "encoding/hex"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "io"
+ "os"
+ "path/filepath"
+ "sort"
+ "strings"
+
+ "github.com/atenamir/update-toolbox-v2/internal/dbbackup"
+)
+
+const (
+ maxFiles = 100000
+ maxBytes int64 = 32 << 30
+ maxManifest int64 = 16 << 20
+)
+
+type Entry struct {
+ Path string `json:"path"`
+ SHA256 string `json:"sha256"`
+ Size int64 `json:"size"`
+}
+
+type Manifest struct {
+ FormatVersion int `json:"format_version"`
+ Service string `json:"service"`
+ Files []Entry `json:"files"`
+}
+
+type Request struct {
+ Service string
+ StorageApp string // absolute, approved lab storage/app path
+ DatabaseDump dbbackup.Result // completed and verified by dbbackup
+}
+
+func allowedService(s string)bool{return s=="baadbaan" || s=="technical"}
+
+func excluded(service,relative string)bool{
+ if service!="baadbaan"{return false}
+ for _,piece:=range strings.Split(filepath.ToSlash(relative),"/"){
+  switch piece {
+  case "patches","versions","backup":return true
+  }
+ }
+ base:=filepath.Base(relative)
+ return base=="support.txt" || base=="exp.txt"
+}
+
+func regularFile(root *os.Root,relative string)(*os.File,os.FileInfo,error){
+ st,err:=root.Lstat(relative)
+ if err!=nil{return nil,nil,err}
+ if !st.Mode().IsRegular(){return nil,nil,fmt.Errorf("non-regular source file %q",relative)}
+ f,err:=root.Open(relative)
+ if err!=nil{return nil,nil,err}
+ opened,err:=f.Stat()
+ if err!=nil{_ = f.Close();return nil,nil,err}
+ if !opened.Mode().IsRegular() || opened.Size()!=st.Size(){
+  _ = f.Close()
+  return nil,nil,fmt.Errorf("changed or unsafe file %q",relative)
+ }
+ return f,opened,nil
+}
+
+func copyHashed(from *os.Root,to *os.Root,source,target string)(Entry,error){
+ var zero Entry
+ input,st,err:=regularFile(from,source)
+ if err!=nil{return zero,err}
+ defer input.Close()
+ if err:=to.MkdirAll(filepath.Dir(target),0700);err!=nil{return zero,err}
+ output,err:=to.OpenFile(target,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+ if err!=nil{return zero,err}
+ h:=sha256.New()
+ size,copyErr:=io.CopyN(io.MultiWriter(output,h),input,st.Size())
+ var extra [1]byte
+ n,extraErr:=input.Read(extra[:])
+ syncErr:=output.Sync()
+ closeErr:=output.Close()
+ if copyErr!=nil{return zero,copyErr}
+ if n!=0 || extraErr!=io.EOF{return zero,fmt.Errorf("source changed while copying %q",source)}
+ if syncErr!=nil{return zero,syncErr}
+ if closeErr!=nil{return zero,closeErr}
+ return Entry{Path:filepath.ToSlash(target),SHA256:hex.EncodeToString(h.Sum(nil)),Size:size},nil
+}
+
+// Create builds a private, completed backup and returns its absolute directory.
+// The caller owns cleanup. SQL dump is obtained separately with a DB adapter.
+// Caller must quiesce application writes for a *consistent* service snapshot.
+func Create(ctx context.Context,r Request)(string,error){
+ if ctx==nil{return "",errors.New("context required")}
+ if err:=ctx.Err();err!=nil{return "",err}
+ if !allowedService(r.Service){return "",errors.New("service must be baadbaan or technical")}
+ if r.StorageApp=="" || !filepath.IsAbs(r.StorageApp){return "",errors.New("storage/app absolute path required")}
+ st,err:=os.Lstat(r.StorageApp)
+ if err!=nil{return "",err}
+ if !st.IsDir() || st.Mode()&os.ModeSymlink!=0{return "",errors.New("storage/app must be real directory")}
+ if err:=dbbackup.Verify(r.DatabaseDump.Directory);err!=nil{return "",fmt.Errorf("verify database input: %w",err)}
+ sqlPath:=filepath.Join(r.DatabaseDump.Directory,"database.sql")
+ if filepath.Clean(sqlPath)!=filepath.Clean(r.DatabaseDump.SQLPath){
+  return "",errors.New("SQL path does not match verified DB artifact")
+ }
+ if r.DatabaseDump.Size<=0 || len(r.DatabaseDump.SHA256)!=64{return "",errors.New("invalid database dump result")}
+ src,err:=os.OpenRoot(r.StorageApp)
+ if err!=nil{return "",err}
+ defer src.Close()
+ dump,err:=os.OpenRoot(r.DatabaseDump.Directory)
+ if err!=nil{return "",err}
+ defer dump.Close()
+ dir,err:=os.MkdirTemp("","toolbox-servicebackup-*")
+ if err!=nil{return "",err}
+ complete:=false
+ defer func(){if !complete{_ = os.RemoveAll(dir)}}()
+ dest,err:=os.OpenRoot(dir)
+ if err!=nil{return "",err}
+ defer dest.Close()
+ entries:=make([]Entry,0)
+ sql,err:=copyHashed(dump,dest,"database.sql","database.sql")
+ if err!=nil{return "",fmt.Errorf("snapshot database dump: %w",err)}
+ if sql.SHA256!=r.DatabaseDump.SHA256 || sql.Size!=r.DatabaseDump.Size{
+  return "",errors.New("database dump changed during service snapshot")
+ }
+ entries=append(entries,sql)
+ count:=1
+ total:=sql.Size
+ if total>maxBytes{return "",errors.New("SQL backup exceeds snapshot limit")}
+ err=filepath.WalkDir(r.StorageApp,func(p string,e os.DirEntry,walkErr error)error{
+  if err:=ctx.Err();err!=nil{return err}
+  if walkErr!=nil{return walkErr}
+  rel,err:=filepath.Rel(r.StorageApp,p)
+  if err!=nil{return err}
+  if rel=="."{return nil}
+  if !filepath.IsLocal(rel){return fmt.Errorf("unsafe storage path %q",rel)}
+  if excluded(r.Service,rel){
+   if e.IsDir(){return filepath.SkipDir}
+   return nil
+  }
+  info,err:=src.Lstat(rel)
+  if err!=nil{return err}
+  if info.Mode()&os.ModeSymlink!=0{return fmt.Errorf("symlink not supported: %q",rel)}
+  if info.IsDir(){return nil}
+  if !info.Mode().IsRegular(){return fmt.Errorf("unsupported file type: %q",rel)}
+  count++
+  if count>maxFiles || info.Size()<0 || info.Size()>maxBytes-total{return errors.New("service backup limits exceeded")}
+  total+=info.Size()
+  target:=filepath.Join("storage","app",rel)
+  entry,err:=copyHashed(src,dest,rel,target)
+  if err!=nil{return err}
+  entries=append(entries,entry)
+  return nil
+ })
+ if err!=nil{return "",err}
+ sort.Slice(entries,func(i,j int)bool{return entries[i].Path<entries[j].Path})
+ manifest:=Manifest{FormatVersion:1,Service:r.Service,Files:entries}
+ data,err:=json.MarshalIndent(manifest,"","  ")
+ if err!=nil{return "",err}
+ if len(data)>int(maxManifest){return "",errors.New("service manifest exceeds limit")}
+ f,err:=dest.OpenFile("manifest.json",os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+ if err!=nil{return "",err}
+ _,writeErr:=f.Write(append(data,'\n'))
+ if writeErr==nil{writeErr=f.Sync()}
+ closeErr:=f.Close()
+ if writeErr!=nil{return "",writeErr}
+ if closeErr!=nil{return "",closeErr}
+ if _,err:=Verify(dir);err!=nil{return "",fmt.Errorf("verify service backup: %w",err)}
+ complete=true
+ return dir,nil
+}
+
+// Verify checks all declared file sizes/digests and rejects undeclared entries.
+// This detects accidental corruption but does not authenticate provenance.
+func Verify(dir string)(Manifest,error){
+ var zero Manifest
+ if dir=="" || !filepath.IsAbs(dir){return zero,errors.New("backup directory must be absolute")}
+ st,err:=os.Lstat(dir)
+ if err!=nil{return zero,err}
+ if !st.IsDir() || st.Mode()&os.ModeSymlink!=0{return zero,errors.New("invalid service backup directory")}
+ root,err:=os.OpenRoot(dir)
+ if err!=nil{return zero,err}
+ defer root.Close()
+ f,info,err:=regularFile(root,"manifest.json")
+ if err!=nil{return zero,err}
+ if info.Size()>maxManifest{_ = f.Close();return zero,errors.New("oversized service manifest")}
+ data,err:=io.ReadAll(io.LimitReader(f,maxManifest+1))
+ closeErr:=f.Close()
+ if err!=nil{return zero,err}
+ if closeErr!=nil{return zero,closeErr}
+ if int64(len(data))>maxManifest{return zero,errors.New("oversized service manifest")}
+ var manifest Manifest
+ if err:=json.Unmarshal(data,&manifest);err!=nil{return zero,err}
+ if manifest.FormatVersion!=1 || !allowedService(manifest.Service) || len(manifest.Files)==0 || len(manifest.Files)>maxFiles {
+  return zero,errors.New("invalid service manifest")
+ }
+ expected:=make(map[string]bool,len(manifest.Files))
+ var total int64
+ for _,entry:=range manifest.Files{
+  local,err:=filepath.Localize(entry.Path)
+  if err!=nil{return zero,err}
+  if entry.Path!="database.sql" && !strings.HasPrefix(entry.Path,"storage/app/"){
+   return zero,fmt.Errorf("unexpected service backup path %q",entry.Path)
+  }
+  if expected[entry.Path] || entry.Size<0 || entry.Size>maxBytes-total{
+   return zero,errors.New("duplicate path or invalid backup size")
+  }
+  expected[entry.Path]=true
+  total+=entry.Size
+  decoded,err:=hex.DecodeString(entry.SHA256)
+  if err!=nil || len(decoded)!=sha256.Size || entry.SHA256!=strings.ToLower(entry.SHA256){
+   return zero,errors.New("invalid digest")
+  }
+  src,st,err:=regularFile(root,local)
+  if err!=nil{return zero,err}
+  h:=sha256.New()
+  n,copyErr:=io.Copy(h,src)
+  closeErr:=src.Close()
+  if copyErr!=nil{return zero,copyErr}
+  if closeErr!=nil{return zero,closeErr}
+  if n!=entry.Size || hex.EncodeToString(h.Sum(nil))!=entry.SHA256{
+   return zero,fmt.Errorf("service backup integrity mismatch: %q",entry.Path)
+  }
+  _=st
+ }
+ if !expected["database.sql"]{return zero,errors.New("database.sql is required")}
+ seen:=map[string]bool{}
+ err=filepath.WalkDir(dir,func(path string,entry os.DirEntry,walkErr error)error{
+  if walkErr!=nil{return walkErr}
+  rel,err:=filepath.Rel(dir,path)
+  if err!=nil{return err}
+  if rel=="."{return nil}
+  if !filepath.IsLocal(rel){return errors.New("unsafe backup entry")}
+  info,err:=root.Lstat(rel)
+  if err!=nil{return err}
+  if info.IsDir(){return nil}
+  if !info.Mode().IsRegular(){return fmt.Errorf("unsafe backup file %q",rel)}
+  name:=filepath.ToSlash(rel)
+  if name=="manifest.json"{return nil}
+  if !expected[name]{return fmt.Errorf("undeclared backup file %q",name)}
+  seen[name]=true
+  return nil
+ })
+ if err!=nil{return zero,err}
+ if len(seen)!=len(expected){return zero,errors.New("missing declared backup content")}
+ return manifest,nil
+}
