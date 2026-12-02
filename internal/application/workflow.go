@@ -30,6 +30,9 @@ func (s Service) PlanWorkflow(ctx context.Context, cfg runtimeconfig.Config, r W
 	if err != nil {
 		return zero, err
 	}
+	if err := VerifyConfiguredBundleTrust(cfg, r.Preflight.BundlePath, preflight.ArtifactSHA256); err != nil {
+		return zero, err
+	}
 	found := false
 	for _, component := range preflight.Components {
 		if component == r.Component {
