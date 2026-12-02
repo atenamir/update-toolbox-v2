@@ -29,9 +29,9 @@ func writeNewPrivateFile(path string, data []byte) error {
 
 func newSigningKeyCmd() *cobra.Command {
 	return &cobra.Command{
-		Use: "signing-key-create <private-seed-file>",
+		Use:   "signing-key-create <private-seed-file>",
 		Short: "Create a private Ed25519 seed and print its public key in hex",
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			public, private, err := ed25519.GenerateKey(rand.Reader)
 			if err != nil {
@@ -49,9 +49,9 @@ func newSigningKeyCmd() *cobra.Command {
 func newBundleSignCmd() *cobra.Command {
 	var key string
 	cmd := &cobra.Command{
-		Use: "bundle-sign <bundle.tar.gz>",
+		Use:   "bundle-sign <bundle.tar.gz>",
 		Short: "Sign a verified bundle into a detached .sig file",
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			seed, err := patch.ReadSigningSeed(key)
 			if err != nil {
@@ -77,15 +77,15 @@ func newBundleSignCmd() *cobra.Command {
 func newBundleSignatureVerifyCmd() *cobra.Command {
 	var public string
 	cmd := &cobra.Command{
-		Use: "bundle-signature-verify <bundle.tar.gz>",
+		Use:   "bundle-signature-verify <bundle.tar.gz>",
 		Short: "Verify complete bundle integrity and detached signature",
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, digest, err := patch.ReadVerifiedBundleIdentity(args[0])
 			if err != nil {
 				return err
 			}
-			signature, err := patch.ReadSignature(args[0]+".sig")
+			signature, err := patch.ReadSignature(args[0] + ".sig")
 			if err != nil {
 				return err
 			}
