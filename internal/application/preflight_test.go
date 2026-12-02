@@ -67,6 +67,13 @@ func TestSharedPreflightAllowsMatchingInstalledComponent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, err := os.ReadFile(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ArtifactSHA256 != patch.CalculateSHA256(data) {
+		t.Fatal("preflight digest differs from verified bundle bytes")
+	}
 	if !result.Allowed || len(result.Components) != 1 || result.Components[0] != "baadbaan" || len(result.Plan.Steps) != 4 {
 		t.Fatalf("unexpected result %#v", result)
 	}

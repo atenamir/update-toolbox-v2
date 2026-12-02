@@ -71,9 +71,17 @@ func Load(path string) (Config, error) {
 		path = os.Getenv("TOOLBOX_CONFIG")
 	}
 	if strings.TrimSpace(path) != "" {
-		b, err := os.ReadFile(path)
+		file, err := os.Open(path)
+		if err != nil {
+			return Config{}, fmt.Errorf("open runtime config: %w", err)
+		}
+		b, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+		closeErr := file.Close()
 		if err != nil {
 			return Config{}, fmt.Errorf("read runtime config: %w", err)
+		}
+		if closeErr != nil {
+			return Config{}, fmt.Errorf("close runtime config: %w", closeErr)
 		}
 		if len(b) > 1<<20 {
 			return Config{}, fmt.Errorf("runtime config exceeds 1 MiB")
