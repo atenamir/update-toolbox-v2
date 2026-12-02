@@ -66,6 +66,15 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return zero, err
 	}
+	if cfg.BundlePublicKey != "" {
+		signature, err := patch.ReadSignature(bundlePath + ".sig")
+		if err != nil {
+			return zero, fmt.Errorf("read required detached signature: %w", err)
+		}
+		if err := patch.VerifyBundleSignature(preflight.ArtifactSHA256, cfg.BundlePublicKey, signature); err != nil {
+			return zero, err
+		}
+	}
 	runner := &stagingRunner{
 		service: s, request: request, digest: preflight.ArtifactSHA256,
 		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
+	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
@@ -43,6 +44,11 @@ func snapshotPreflightScope(cfg *runtimeconfig.Config, r application.PreflightRe
 	r.BundlePath = filepath.Join(dir, "bundle.tar.gz")
 	if err := copyScopedFile(root, relative, r.BundlePath, 64<<30); err != nil {
 		return r, noop, err
+	}
+	if cfg.BundlePublicKey != "" {
+		if err := copyScopedFile(root, relative+".sig", r.BundlePath+".sig", patch.SignatureSize); err != nil {
+			return r, noop, fmt.Errorf("required signature unavailable: %w", err)
+		}
 	}
 	versions := make(map[string]string, len(r.VersionFiles))
 	for component := range r.VersionFiles {

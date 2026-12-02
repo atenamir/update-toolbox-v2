@@ -2,12 +2,16 @@ package application
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
+	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
@@ -22,6 +26,21 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 		t.Skip("Linux amd64 Debian-family staging fixture")
 	}
 	bundle := testBundle(t)
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, digest, err := patch.ReadVerifiedBundleIdentity(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := patch.BundleSignature(digest, private.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundle+".sig", signature, 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"success", "compensation", "backup-failure"} {
 		fail := name != "success"
 		t.Run(name, func(t *testing.T) {
@@ -40,6 +59,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			}
 			cfg := runtimeconfig.Default()
 			cfg.StagingExecution = true
+			cfg.BundlePublicKey = hex.EncodeToString(public)
 			cfg.StateDir = state
 			cfg.VersionFiles = map[string]string{"baadbaan": versionPath}
 			cfg.Workflows = map[string][]string{"baadbaan": orchestrator.CheckV1Coverage("baadbaan", nil).Required}
@@ -57,6 +77,15 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 				cfg.Commands["baadbaan.rollback"] = runtimeconfig.Command{Executable: "/bin/false"}
 			} else if fail {
 				cfg.Commands["baadbaan.health-check"] = runtimeconfig.Command{Executable: "/bin/false"}
+			}
+			if err := os.WriteFile(bundle+".sig", make([]byte, ed25519.SignatureSize), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if rejected, err := (Service{}).RunStagingUpdate(context.Background(), cfg, bundle); err == nil || rejected.OperationID != "" {
+				t.Fatal("invalid signature reached operation engine")
+			}
+			if err := os.WriteFile(bundle+".sig", signature, 0600); err != nil {
+				t.Fatal(err)
 			}
 			result, err := (Service{}).RunStagingUpdate(context.Background(), cfg, bundle)
 			want := "v1.1.0\n"

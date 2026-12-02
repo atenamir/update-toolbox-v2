@@ -2,6 +2,8 @@ package runtimeconfig
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +19,7 @@ import (
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
 	StagingExecution bool `json:"staging_execution,omitempty"`
+	BundlePublicKey string `json:"bundle_public_key,omitempty"`
 
 	Target       Target                      `json:"target"`
 	BackupDir    string                      `json:"backup_dir"`
@@ -135,6 +138,12 @@ func Load(path string) (Config, error) {
 }
 
 func (c Config) Validate() error {
+	if c.BundlePublicKey != "" {
+		key, err := hex.DecodeString(c.BundlePublicKey)
+		if err != nil || len(key) != ed25519.PublicKeySize {
+			return fmt.Errorf("bundle_public_key must be a 32-byte Ed25519 public key in hex")
+		}
+	}
 	if !allowedOS[c.Target.OS] {
 		return fmt.Errorf("unsupported target OS %q", c.Target.OS)
 	}
