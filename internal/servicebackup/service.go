@@ -342,7 +342,7 @@ func Verify(dir string) (Manifest, error) {
 		}
 		if st.Size() != entry.Size {
 			_ = src.Close()
-			return zero, fmt.Errorf("service backup size mismatch: %q", entry.Path)
+			return zero, fmt.Errorf("service backup integrity mismatch (size): %q", entry.Path)
 		}
 		h := sha256.New()
 		n, copyErr := io.Copy(h, io.LimitReader(src, entry.Size+1))

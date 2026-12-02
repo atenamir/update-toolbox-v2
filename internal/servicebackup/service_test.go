@@ -183,3 +183,24 @@ func TestServiceBackupRestoreRejectsCorruptSnapshot(t *testing.T) {
 		t.Fatal("expected corrupt backup rejection")
 	}
 }
+
+func TestServiceBackupRejectsSameSizeSQLTamper(t *testing.T) {
+	r, _ := fixture(t, "baadbaan")
+	dir, err := Create(context.Background(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "database.sql")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[0] ^= 1
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(dir); err == nil || !strings.Contains(err.Error(), "integrity mismatch") {
+		t.Fatalf("expected same-size tamper rejection: %v", err)
+	}
+}
