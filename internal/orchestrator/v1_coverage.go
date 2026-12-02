@@ -1,8 +1,9 @@
 package orchestrator
 
-// V1Coverage reports whether a config contains a named command slot for each
-// source-reviewed V1 stage. It checks names only, not executable correctness,
-// permissions, backup coordination or end-to-end equivalence.
+import "slices"
+
+// V1Coverage checks the exact configured sequence of required command slots.
+// It does not certify executable correctness or operational safety.
 type V1Coverage struct {
 	Component string   `json:"component"`
 	Required  []string `json:"required"`
@@ -16,17 +17,13 @@ func CheckV1Coverage(component string, configuredNames []string) V1Coverage {
 	if !ok {
 		return result
 	}
-	present := make(map[string]bool, len(configuredNames))
-	for _, name := range configuredNames {
-		present[name] = true
-	}
 	for _, stage := range expected {
 		key := component + "." + stage.Name
 		result.Required = append(result.Required, key)
-		if !present[key] {
+		if !slices.Contains(configuredNames, key) {
 			result.Missing = append(result.Missing, key)
 		}
 	}
-	result.Complete = len(result.Missing) == 0
+	result.Complete = slices.Equal(result.Required, configuredNames)
 	return result
 }

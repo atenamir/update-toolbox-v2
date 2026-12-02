@@ -40,7 +40,7 @@ func (s Service) RunLabWorkflow(ctx context.Context, cfg runtimeconfig.Config, r
 		return zero, err
 	}
 	if !plan.V1Coverage.Complete {
-		return zero, fmt.Errorf("unsafe incomplete V1 workflow for %q: %d missing command stages", r.Workflow.Component, len(plan.V1Coverage.Missing))
+		return zero, fmt.Errorf("unsafe V1 workflow for %q: exact stage order required (%d missing command stages)", r.Workflow.Component, len(plan.V1Coverage.Missing))
 	}
 	backup, err := servicebackup.Verify(r.BackupDir)
 	if err != nil {
