@@ -6,7 +6,6 @@ import (
  "context"
  "crypto/sha256"
  "encoding/hex"
- "encoding/json"
  "errors"
  "fmt"
  "io"
@@ -72,17 +71,6 @@ func Dump(ctx context.Context,r Request) (Result,error){
  if ctx==nil{return zero,errors.New("context is required")}
  if err:=ctx.Err();err!=nil{return zero,err}
  if err:=r.validate();err!=nil{return zero,err}
- root:=os.TempDir()
- if runtime.GOOS=="linux"{root="/tmp"}
- directory,err:=os.MkdirTemp(root,"toolbox-dbbackup-*")
- if err!=nil{return zero,fmt.Errorf("create backup workspace: %w",err)}
- complete:=false
- defer func(){if !complete{_ = os.RemoveAll(directory)}}()
- sqlPath:=filepath.Join(directory,"database.sql")
- output,err:=os.OpenFile(sqlPath,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
- if err!=nil{return zero,fmt.Errorf("create SQL output: %w",err)}
- h:=sha256.New()
- writer:=io.MultiWriter(output,h)
  args:=[]string{
   "compose","-f",r.ComposeFile,"run","--rm","-T","-e","MYSQL_PWD",
   r.DatabaseService,"mariadb-dump",
@@ -92,38 +80,7 @@ func Dump(ctx context.Context,r Request) (Result,error){
  }
  cmd:=exec.CommandContext(ctx,"docker",args...)
  cmd.Env=append(os.Environ(),"MYSQL_PWD="+r.Password)
- cmd.Stdout=writer
- // Bound stderr. Do not retain arbitrary driver output or dump contents.
- var stderr limitedStderr
- cmd.Stderr=&stderr
- runErr:=cmd.Run()
- syncErr:=output.Sync()
- closeErr:=output.Close()
- if runErr!=nil{
-  message:=strings.ReplaceAll(stderr.String(),r.Password,"[REDACTED]")
-  if len(message)>300 {message=message[:300]}
-  if message=="" {return zero,fmt.Errorf("database dump command failed: %w",runErr)}
-  return zero,fmt.Errorf("database dump command failed: %w (%s)",runErr,message)
- }
- if syncErr!=nil{return zero,fmt.Errorf("sync SQL dump: %w",syncErr)}
- if closeErr!=nil{return zero,fmt.Errorf("close SQL dump: %w",closeErr)}
- st,err:=os.Stat(sqlPath)
- if err!=nil{return zero,err}
- if st.Size()==0{return zero,errors.New("database dump was empty")}
- digest:=hex.EncodeToString(h.Sum(nil))
- metadata:=dumpMetadata{FormatVersion:1,SHA256:digest,Size:st.Size()}
- data,err:=json.MarshalIndent(metadata,"","  ")
- if err!=nil{return zero,err}
- meta,err:=os.OpenFile(filepath.Join(directory,"integrity.json"),os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
- if err!=nil{return zero,err}
- _,writeErr:=meta.Write(append(data,'\n'))
- if writeErr==nil{writeErr=meta.Sync()}
- metaCloseErr:=meta.Close()
- if writeErr!=nil{return zero,writeErr}
- if metaCloseErr!=nil{return zero,metaCloseErr}
- if err:=Verify(directory);err!=nil{return zero,fmt.Errorf("verify new database dump: %w",err)}
- complete=true
- return Result{Directory:directory,SQLPath:sqlPath,SHA256:digest,Size:st.Size()},nil
+ return writeVerifiedDump(ctx,"toolbox-dbbackup-*",cmd,r.Password,"database dump command")
 }
 
 // limitedStderr prevents external commands from exhausting memory.
