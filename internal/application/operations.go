@@ -3,7 +3,6 @@ package application
 import (
  "errors"
  "fmt"
- "os"
 
  "github.com/atenamir/update-toolbox-v2/internal/orchestrator"
  "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -33,6 +32,3 @@ func CompletedOperation(cfg runtimeconfig.Config,id string)(OperationRecord,erro
  if err!=nil{return OperationRecord{},err}
  return OperationRecord{OperationID:id,State:state},nil
 }
-
-// Ensure the typed sentinel is retained for API 404 mapping.
-var _ = os.ErrNotExist
