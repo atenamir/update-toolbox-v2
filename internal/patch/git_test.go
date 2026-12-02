@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -106,21 +105,17 @@ func TestGetChangedFiles(t *testing.T) {
 }
 
 func TestGetFileAtTag(t *testing.T) {
-	repoPath := filepath.Join("..", "..", "..", "patch-lab")
-
-	data, err := GetFileAtTag(
-		repoPath,
-		"v1.1.0",
-		"app/User.php",
-	)
-
-	if err != nil {
-		t.Fatalf("failed to read file: %v", err)
-	}
-
-	content := string(data)
-
-	if !strings.Contains(content, "Version 2") {
-		t.Fatalf("unexpected file content: %s", content)
-	}
+ repoPath:=t.TempDir()
+ runGit(t,repoPath,"init")
+ runGit(t,repoPath,"config","user.name","Test User")
+ runGit(t,repoPath,"config","user.email","test@example.com")
+ if err:=os.MkdirAll(filepath.Join(repoPath,"app"),0755);err!=nil{t.Fatal(err)}
+ filePath:=filepath.Join(repoPath,"app","User.php")
+ if err:=os.WriteFile(filePath,[]byte("Version 2"),0644);err!=nil{t.Fatal(err)}
+ runGit(t,repoPath,"add",".")
+ runGit(t,repoPath,"commit","-m","fixture")
+ runGit(t,repoPath,"tag","v1.1.0")
+ data,err:=GetFileAtTag(repoPath,"v1.1.0","app/User.php")
+ if err!=nil{t.Fatalf("failed to read tagged file: %v",err)}
+ if string(data)!="Version 2"{t.Fatalf("unexpected file content: %q",data)}
 }
