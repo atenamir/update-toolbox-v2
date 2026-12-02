@@ -71,7 +71,7 @@ func ValidatePatchManifest(manifest PatchManifest) error {
 			Status: file.Status,
 		})
 
-		if file.Path == "version.txt" {
+		if strings.EqualFold(file.Path, "version.txt") {
 			return fmt.Errorf(
 				"version.txt is managed by the updater",
 			)

@@ -2,6 +2,8 @@ package patch
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	toolboxversion "github.com/atenamir/update-toolbox-v2/internal/version"
@@ -79,5 +81,15 @@ func TestValidateManifestUsesNumericVersionOrdering(t *testing.T) {
 	}
 	if err := ValidateManifest(versions); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadManifestRejectsOversizeInput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "package.json")
+	if err := os.WriteFile(path, make([]byte, maxManifestSize+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadManifest(path); err == nil {
+		t.Fatal("oversized release manifest accepted")
 	}
 }

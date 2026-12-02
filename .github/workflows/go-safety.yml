@@ -28,11 +28,16 @@ jobs:
           cache: true
       - name: Unit tests
         run: go test -count=1 ./...
+      - name: Build CLI and API executable
+        run: go build ./...
       - name: Static vet
         run: go vet ./...
       - name: Race detector on Linux
         if: runner.os == 'Linux'
         run: go test -race -count=1 ./...
+      - name: CLI and HTTP preflight integration on Linux
+        if: runner.os == 'Linux'
+        run: bash scripts/test-linux-preflight.sh
       - name: gofmt audit
         if: always()
         shell: bash

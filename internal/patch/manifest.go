@@ -3,6 +3,7 @@ package patch
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -30,13 +31,22 @@ func LoadManifest(filePath string) ([]Manifest, error) {
 		return nil, fmt.Errorf("manifest file path is required")
 	}
 
-	data, err := os.ReadFile(filePath)
+	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"read manifest %q: %w",
 			filePath,
 			err,
 		)
+	}
+
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxManifestSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	if int64(len(data)) > maxManifestSize {
+		return nil, fmt.Errorf("release manifest exceeds size limit")
 	}
 
 	var manifests []Manifest

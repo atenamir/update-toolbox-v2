@@ -31,11 +31,12 @@ func ApplyPatchToCopy(
 	}
 
 	complete := false
+	var createdBackup string
 	defer func() {
 		if !complete {
 			_ = os.RemoveAll(workDir)
-			if backupPath != "" {
-				_ = os.RemoveAll(backupPath)
+			if createdBackup != "" {
+				_ = os.RemoveAll(createdBackup)
 			}
 		}
 	}()
@@ -100,6 +101,7 @@ func ApplyPatchToCopy(
 	if err != nil {
 		return "", "", fmt.Errorf("create backup: %w", err)
 	}
+	createdBackup = backupDir
 	backupPath = backupDir
 
 	//================== Apply added, modified and deleted files ==================
@@ -130,36 +132,9 @@ func ApplyPatchToCopy(
 // ======== copyPatchSnapshot streams the patch to a private file ====================
 // ============== Unlike os.ReadFile, it does not load the entire archive into RAM =======================
 func copyPatchSnapshot(sourcePath, targetPath string) error {
-	source, err := os.Open(sourcePath)
-	if err != nil {
-		return fmt.Errorf("open patch: %w", err)
+	if err := copyBundleForInspection(sourcePath, targetPath); err != nil {
+		return fmt.Errorf("copy patch snapshot: %w", err)
 	}
-	defer source.Close()
-
-	target, err := os.OpenFile(
-		targetPath,
-		os.O_WRONLY|os.O_CREATE|os.O_EXCL,
-		0600,
-	)
-	if err != nil {
-		return fmt.Errorf("create patch snapshot: %w", err)
-	}
-
-	_, copyErr := io.Copy(target, source)
-
-	if copyErr == nil {
-		copyErr = target.Sync()
-	}
-
-	closeErr := target.Close()
-
-	if copyErr != nil {
-		return fmt.Errorf("copy patch snapshot: %w", copyErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("close patch snapshot: %w", closeErr)
-	}
-
 	return nil
 }
 
