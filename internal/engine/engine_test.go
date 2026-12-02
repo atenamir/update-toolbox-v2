@@ -59,10 +59,11 @@ func TestExecutionPersistsAllCompletedSteps(t *testing.T) {
 	if id != result.OperationID || stored.Status != orchestrator.ExecutionSucceeded {
 		t.Fatalf("journal lost successful execution: %s %+v", id, stored)
 	}
-	// A new execution never clobbers the previous journal automatically.
-	if _, err := ExecuteVerifiedPlan(context.Background(), j, plan(), &fakeRunner{}); err == nil {
-		t.Fatal("previous execution journal must block a second run")
-	}
+	// A completed run can be archived; the next run gets a new ID.
+ second,err:=ExecuteVerifiedPlan(context.Background(),j,plan(),&fakeRunner{})
+ if err!=nil{t.Fatalf("new run after success: %v",err)}
+ if second.OperationID==id{t.Fatal("reused operation ID")}
+ if _,err:=j.LoadHistory(id);err!=nil{t.Fatalf("previous run not archived: %v",err)}
 }
 func TestExecutionPersistsFailureWithoutSecret(t *testing.T) {
 	j := journal(t)
@@ -84,7 +85,8 @@ func TestExecutionPersistsFailureWithoutSecret(t *testing.T) {
 	if stored.Steps[2].Error != "step execution failed; consult protected service logs" {
 		t.Fatalf("sensitive runner output leaked into journal: %q", stored.Steps[2].Error)
 	}
-	if len(runner.steps) != 3 {
+	if _,err:=ExecuteVerifiedPlan(context.Background(),j,plan(),&fakeRunner{});err==nil{t.Fatal("failed run must block subsequent execution")}
+ if len(runner.steps) != 3 {
 		t.Fatalf("should stop on failing step: %v", runner.steps)
 	}
 }
