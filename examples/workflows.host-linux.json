@@ -196,5 +196,27 @@
     "docker": "/opt/update-toolbox/lab-versions/docker.txt",
     "toolbox": "/opt/update-toolbox/lab-versions/toolbox.txt",
     "discovery": "/opt/update-toolbox/lab-versions/discovery.txt"
+  },
+  "services": {
+    "baadbaan": {
+      "storage_app": "/var/www/html/baadbaan-docker/baadbaan_new/storage/app",
+      "compose_file": "/var/www/html/baadbaan-docker/docker-compose.yaml",
+      "database_service": "baadbaan_db",
+      "database_host": "baadbaan_db",
+      "database_port": "3306",
+      "database_name": "REPLACE_WITH_BAADBAAN_DB",
+      "database_user": "REPLACE_WITH_DB_USER",
+      "password_env": "TOOLBOX_BAADBAAN_DB_PASSWORD"
+    },
+    "technical": {
+      "storage_app": "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/storage/app",
+      "compose_file": "/var/www/html/baadbaan-docker/docker-compose.yaml",
+      "database_service": "technical_risk_db",
+      "database_host": "technical_risk_db",
+      "database_port": "3306",
+      "database_name": "REPLACE_WITH_TECHNICAL_DB",
+      "database_user": "REPLACE_WITH_DB_USER",
+      "password_env": "TOOLBOX_TECHNICAL_DB_PASSWORD"
+    }
   }
 }
