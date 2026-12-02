@@ -4,6 +4,7 @@ import (
  "errors"
  "os"
  "path/filepath"
+ "runtime"
  "strings"
  "testing"
 )
@@ -123,6 +124,7 @@ func TestOperationLockFailsClosedWithStaleFile(t *testing.T){
 }
 
 func TestOperationLockRefusesReplacedFile(t *testing.T){
+ if runtime.GOOS=="windows"{t.Skip("Windows cannot replace an open lock file; covered by exclusive lock test") }
  journal:=newLabJournal(t)
  lock,err:=journal.Acquire()
  if err!=nil{t.Fatal(err)}
