@@ -6,6 +6,10 @@ on:
       - feature/runtime-config-platform-foundation
   pull_request:
 
+concurrency:
+  group: go-safety-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
