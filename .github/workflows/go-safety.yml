@@ -22,7 +22,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: gofmt
+      - name: Unit tests
+        run: go test -count=1 ./...
+      - name: Static vet
+        run: go vet ./...
+      - name: Race detector on Linux
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./internal/orchestrator ./internal/workflow ./internal/runtimeconfig ./internal/servicebackup ./internal/application ./internal/api
+      - name: gofmt audit
+        if: always()
         shell: bash
         run: |
           files=$(gofmt -l cmd internal main.go)
@@ -31,10 +39,3 @@ jobs:
             echo "$files"
             exit 1
           fi
-      - name: Unit tests
-        run: go test -count=1 ./...
-      - name: Static vet
-        run: go vet ./...
-      - name: Race detector on Linux
-        if: runner.os == 'Linux'
-        run: go test -race -count=1 ./internal/orchestrator ./internal/workflow ./internal/runtimeconfig ./internal/servicebackup ./internal/application ./internal/api
