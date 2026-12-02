@@ -22,6 +22,7 @@ from failed update operations.`,
 	rootCmd.AddCommand(newPatchCmd())
 	rootCmd.AddCommand(newServeCmd())
 	rootCmd.AddCommand(newWorkflowCmd())
+ rootCmd.AddCommand(newOperationCmd())
 	rootCmd.AddCommand(newServiceBackupLabCmd())
 	return rootCmd
 }
