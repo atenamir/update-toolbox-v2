@@ -9,12 +9,19 @@ import (
  "strings"
 
  "github.com/atenamir/update-toolbox-v2/internal/application"
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // NewHandler exposes a deliberately read-only V2 API. A bearer token is
 // mandatory even when served on loopback. A later update API must use the
 // very same application service and require separate authorization.
 func NewHandler(service application.Service, token string)(http.Handler,error){
+ return NewHandlerWithConfig(service,token,nil)
+}
+
+// NewHandlerWithConfig additionally exposes a read-only command-plan endpoint.
+// Configuration is loaded by the operator at server startup, not by HTTP clients.
+func NewHandlerWithConfig(service application.Service,token string,cfg *runtimeconfig.Config)(http.Handler,error){
  if strings.TrimSpace(token)==""{return nil,fmt.Errorf("nonempty API bearer token is required")}
  mux:=http.NewServeMux()
  authenticate:=func(w http.ResponseWriter,r *http.Request)bool{
@@ -55,5 +62,30 @@ func NewHandler(service application.Service, token string)(http.Handler,error){
   w.Header().Set("Content-Type","application/json")
   _=json.NewEncoder(w).Encode(result)
  })
+ if cfg!=nil{
+  if err:=cfg.Validate();err!=nil{return nil,fmt.Errorf("invalid API workflow configuration: %w",err)}
+  mux.HandleFunc("POST /v1/workflow/plan",func(w http.ResponseWriter,r *http.Request){
+   if !authenticate(w,r){return}
+   r.Body=http.MaxBytesReader(w,r.Body,64<<10)
+   defer r.Body.Close()
+   decoder:=json.NewDecoder(r.Body)
+   decoder.DisallowUnknownFields()
+   var request application.WorkflowPlanRequest
+   if err:=decoder.Decode(&request);err!=nil{
+    http.Error(w,"invalid request",http.StatusBadRequest);return
+   }
+   var trailing any
+   if err:=decoder.Decode(&trailing);err!=io.EOF{
+    http.Error(w,"unexpected trailing JSON",http.StatusBadRequest);return
+   }
+   result,err:=service.PlanWorkflow(r.Context(),*cfg,request)
+   if err!=nil{
+    // Do not leak absolute host filesystem paths or command arguments.
+    http.Error(w,"workflow preflight or configuration rejected",http.StatusUnprocessableEntity);return
+   }
+   w.Header().Set("Content-Type","application/json")
+   _=json.NewEncoder(w).Encode(result)
+  })
+ }
  return mux,nil
 }
