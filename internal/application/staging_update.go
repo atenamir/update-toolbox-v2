@@ -74,7 +74,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	plan := orchestrator.ExecutionPlan{FromVersion: manifest.FromVersion, ToVersion: manifest.ToVersion}
 	add := func(component string, action orchestrator.Action, name string) {
-		plan.Steps = append(plan.Steps, orchestrator.Step{Number: len(plan.Steps)+1, Component: component, Action: action, Command: name})
+		plan.Steps = append(plan.Steps, orchestrator.Step{Number: len(plan.Steps) + 1, Component: component, Action: action, Command: name})
 	}
 	add(manifest.Components[0].Name, orchestrator.ActionPreflight, "locked-preflight")
 	for _, part := range manifest.Components {
@@ -97,12 +97,12 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			return zero, err
 		}
 		values := map[string]string{
-			"{bundle_snapshot}": snapshot,
+			"{bundle_snapshot}":   snapshot,
 			"{component_archive}": filepath.Join(artifactDir, filepath.FromSlash(part.Archive)),
-			"{operation_dir}": dir,
-			"{version_file}": request.VersionFiles[component],
-			"{from_version}": part.FromVersion,
-			"{to_version}": part.ToVersion,
+			"{operation_dir}":     dir,
+			"{version_file}":      request.VersionFiles[component],
+			"{from_version}":      part.FromVersion,
+			"{to_version}":        part.ToVersion,
 		}
 		for _, command := range commands.Steps {
 			for i, arg := range command.Args {
@@ -134,14 +134,14 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 }
 
 type stagingRunner struct {
-	service Service
-	request PreflightRequest
-	digest string
-	commands map[string]workflow.Plan
-	targets map[string]string
+	service   Service
+	request   PreflightRequest
+	digest    string
+	commands  map[string]workflow.Plan
+	targets   map[string]string
 	workspace string
-	entered []string
-	backedUp []string
+	entered   []string
+	backedUp  []string
 }
 
 func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
@@ -166,7 +166,7 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		r.backedUp = append(r.backedUp, component)
 	}
 	if step.Action == orchestrator.ActionVerify {
-		actual, err := (version.FileSource{Path:r.request.VersionFiles[component]}).Detect(ctx)
+		actual, err := (version.FileSource{Path: r.request.VersionFiles[component]}).Detect(ctx)
 		if err != nil {
 			return err
 		}
@@ -190,7 +190,7 @@ func (r *stagingRunner) run(ctx context.Context, name string) error {
 // The failed operation remains blocked for operator reconciliation.
 func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 	var recoveryErr error
-	for i:=len(r.backedUp)-1; i>=0; i-- {
+	for i := len(r.backedUp) - 1; i >= 0; i-- {
 		component := r.backedUp[i]
 		if err := r.run(ctx, component+".maintenance-enter"); err != nil {
 			recoveryErr = errors.Join(recoveryErr, err)
@@ -201,7 +201,7 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 		}
 	}
 	if recoveryErr == nil {
-		for i:=len(r.entered)-1; i>=0; i-- {
+		for i := len(r.entered) - 1; i >= 0; i-- {
 			if err := r.run(ctx, r.entered[i]+".maintenance-exit"); err != nil {
 				recoveryErr = errors.Join(recoveryErr, err)
 			}
@@ -212,7 +212,7 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 		if recoveryErr != nil {
 			status = "compensation failed; manual reconciliation required\n"
 		}
-		if err := os.WriteFile(filepath.Join(r.workspace,"recovery-status.txt"), []byte(status), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(r.workspace, "recovery-status.txt"), []byte(status), 0600); err != nil {
 			recoveryErr = errors.Join(recoveryErr, err)
 		}
 	}

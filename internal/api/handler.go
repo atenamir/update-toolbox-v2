@@ -87,7 +87,9 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 				}
 				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 				defer r.Body.Close()
-				var request struct { BundlePath string `json:"bundle_path"` }
+				var request struct {
+					BundlePath string `json:"bundle_path"`
+				}
 				decoder := json.NewDecoder(r.Body)
 				decoder.DisallowUnknownFields()
 				if err := decoder.Decode(&request); err != nil {

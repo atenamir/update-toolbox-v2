@@ -13,9 +13,9 @@ func newStagingUpdateCmd() *cobra.Command {
 	var configPath string
 	var ack bool
 	command := &cobra.Command{
-		Use: "update-staging <bundle.tar.gz>",
+		Use:   "update-staging <bundle.tar.gz>",
 		Short: "Execute configured multi-component update on an isolated staging host",
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !ack {
 				return errors.New("--ack-staging required")
@@ -31,7 +31,7 @@ func newStagingUpdateCmd() *cobra.Command {
 			return err
 		},
 	}
-	command.Flags().StringVar(&configPath,"config","","Trusted JSON staging configuration")
-	command.Flags().BoolVar(&ack,"ack-staging",false,"Acknowledge disposable staging environment")
+	command.Flags().StringVar(&configPath, "config", "", "Trusted JSON staging configuration")
+	command.Flags().BoolVar(&ack, "ack-staging", false, "Acknowledge disposable staging environment")
 	return command
 }
