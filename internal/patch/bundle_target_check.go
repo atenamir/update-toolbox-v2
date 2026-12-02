@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
+ "io"
+ "path/filepath"
 	"os"
 
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -14,10 +16,19 @@ import (
 // It is intended for inspection; real installers must use an immutable snapshot
 // to avoid a file replacement between this check and the actual installation.
 func ReadVerifiedBundleManifest(bundlePath string) (BundleManifest, error) {
-	if err := VerifyMultiComponentPackage(bundlePath); err != nil {
-		return BundleManifest{}, fmt.Errorf("verify bundle: %w", err)
-	}
-	file, err := os.Open(bundlePath)
+	// Verify and inspect the same private bundle bytes. Never verify one
+ // mutable path and parse a separate reread of that path.
+ workdir,err:=os.MkdirTemp("","toolbox-bundle-inspection-*")
+ if err!=nil{return BundleManifest{},err}
+ defer os.RemoveAll(workdir)
+ snapshot:=filepath.Join(workdir,"verified-bundle.tar.gz")
+ if err:=copyBundleForInspection(bundlePath,snapshot);err!=nil{
+  return BundleManifest{},fmt.Errorf("capture bundle for inspection: %w",err)
+ }
+ if err:=VerifyMultiComponentPackage(snapshot);err!=nil{
+  return BundleManifest{},fmt.Errorf("verify bundle snapshot: %w",err)
+ }
+ file,err:=os.Open(snapshot)
 	if err != nil {
 		return BundleManifest{}, err
 	}
@@ -56,4 +67,34 @@ func CheckVerifiedBundleTarget(bundlePath string, host runtimeconfig.Host) (Bund
 		return BundleManifest{}, fmt.Errorf("incompatible bundle target: %w", err)
 	}
 	return bundle, nil
+}
+
+// copyBundleForInspection bounds memory and refuses links/special entries.
+// It copies into a private destination and checks that source size stayed fixed.
+func copyBundleForInspection(sourcePath,destinationPath string)error{
+ info,err:=os.Lstat(sourcePath)
+ if err!=nil{return err}
+ const maxBundleInputBytes int64=64<<30
+ if !info.Mode().IsRegular() || info.Size()<1 || info.Size()>maxBundleInputBytes{
+  return fmt.Errorf("bundle source must be a nonempty regular file within size limit")
+ }
+ source,err:=os.Open(sourcePath)
+ if err!=nil{return err}
+ defer source.Close()
+ opened,err:=source.Stat()
+ if err!=nil{return err}
+ if !opened.Mode().IsRegular() || !os.SameFile(info,opened){
+  return fmt.Errorf("bundle changed during open")
+ }
+ output,err:=os.OpenFile(destinationPath,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+ if err!=nil{return err}
+ _,copyErr:=io.CopyN(output,source,opened.Size())
+ var extra [1]byte
+ n,extraErr:=source.Read(extra[:])
+ syncErr:=output.Sync()
+ closeErr:=output.Close()
+ if copyErr!=nil{return copyErr}
+ if n!=0 || extraErr!=io.EOF{return fmt.Errorf("bundle changed during copy")}
+ if syncErr!=nil{return syncErr}
+ return closeErr
 }
