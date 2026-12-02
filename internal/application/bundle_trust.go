@@ -12,6 +12,9 @@ import (
 // Unsigned legacy bundles are permitted only when no trust key is configured.
 func VerifyConfiguredBundleTrust(cfg runtimeconfig.Config, bundlePath, digest string) error {
 	if cfg.BundlePublicKey == "" {
+		if cfg.RequireBundleSignature {
+			return fmt.Errorf("trusted bundle public key required")
+		}
 		return nil
 	}
 	signature, err := patch.ReadSignature(bundlePath + ".sig")

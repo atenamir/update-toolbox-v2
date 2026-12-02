@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 )
 
 const signatureDomain = "update-toolbox-v2/bundle-sha256/v1:"
@@ -52,14 +53,14 @@ func VerifyBundleSignature(digest, publicKeyHex string, signature []byte) error 
 // ReadSignature reads a bounded detached signature from an operator-approved
 // path. Its contents are untrusted until cryptographic verification.
 func ReadSignature(path string) ([]byte, error) {
-	return readExactRegularFile(path, SignatureSize)
+	return readExactRegularFile(path, SignatureSize, false)
 }
 
 func ReadSigningSeed(path string) ([]byte, error) {
-	return readExactRegularFile(path, ed25519.SeedSize)
+	return readExactRegularFile(path, ed25519.SeedSize, true)
 }
 
-func readExactRegularFile(path string, size int) ([]byte, error) {
+func readExactRegularFile(path string, size int, private bool) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -78,6 +79,9 @@ func readExactRegularFile(path string, size int) ([]byte, error) {
 	}
 	if !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
 		return nil, errors.New("input file changed during open")
+	}
+	if private && runtime.GOOS != "windows" && opened.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("signing seed must not be accessible to group or other users")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, int64(size)+1))
 	if err != nil {

@@ -20,6 +20,7 @@ import (
 type Config struct {
 	StagingExecution bool   `json:"staging_execution,omitempty"`
 	BundlePublicKey  string `json:"bundle_public_key,omitempty"`
+	RequireBundleSignature bool `json:"require_bundle_signature,omitempty"`
 
 	Target       Target                      `json:"target"`
 	BackupDir    string                      `json:"backup_dir"`
@@ -138,6 +139,9 @@ func Load(path string) (Config, error) {
 }
 
 func (c Config) Validate() error {
+	if c.RequireBundleSignature && c.BundlePublicKey == "" {
+		return fmt.Errorf("require_bundle_signature needs a trusted bundle_public_key")
+	}
 	if c.BundlePublicKey != "" {
 		key, err := hex.DecodeString(c.BundlePublicKey)
 		if err != nil || len(key) != ed25519.PublicKeySize {
