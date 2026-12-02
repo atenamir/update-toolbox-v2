@@ -8,6 +8,7 @@ import (
  "testing"
 
  "github.com/atenamir/update-toolbox-v2/internal/application"
+ "github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 func TestNewHandlerRequiresToken(t *testing.T){
@@ -44,4 +45,19 @@ func TestAPIIsReadOnly(t *testing.T) {
  res:=httptest.NewRecorder()
  handler.ServeHTTP(res,req)
  if res.Code!=http.StatusNotFound{t.Fatalf("apply should not be exposed: got %d",res.Code)}
+}
+
+func TestWorkflowAPIRequiresAuthAndRejectsBadJSON(t *testing.T){
+ c:=runtimeconfig.Default()
+ handler,err:=NewHandlerWithConfig(application.Service{},"a-test-token-with-sufficient-length",&c)
+ if err!=nil{t.Fatal(err)}
+ request:=httptest.NewRequest(http.MethodPost,"/v1/workflow/plan",strings.NewReader("{}"))
+ recorder:=httptest.NewRecorder()
+ handler.ServeHTTP(recorder,request)
+ if recorder.Code!=http.StatusUnauthorized{t.Fatalf("workflow must require token: %d",recorder.Code)}
+ request=httptest.NewRequest(http.MethodPost,"/v1/workflow/plan",strings.NewReader(`{"unexpected":"field"}`))
+ request.Header.Set("Authorization","Bearer a-test-token-with-sufficient-length")
+ recorder=httptest.NewRecorder()
+ handler.ServeHTTP(recorder,request)
+ if recorder.Code!=http.StatusBadRequest{t.Fatalf("workflow must reject unknown fields: %d",recorder.Code)}
 }
