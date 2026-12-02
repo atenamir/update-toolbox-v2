@@ -19,6 +19,7 @@ type WorkflowPlanRequest struct {
 type WorkflowPlanResult struct {
 	Preflight PreflightResult `json:"preflight"`
 	Commands  workflow.Plan   `json:"commands"`
+ V1Coverage orchestrator.V1Coverage `json:"v1_coverage"`
 }
 
 // PlanWorkflow performs the same no-downgrade and target verification as
@@ -43,5 +44,5 @@ func (s Service) PlanWorkflow(ctx context.Context, cfg runtimeconfig.Config, r W
 	if err != nil {
 		return zero, fmt.Errorf("resolve command workflow: %w", err)
 	}
-	return WorkflowPlanResult{Preflight: preflight, Commands: commands}, nil
+	return WorkflowPlanResult{Preflight: preflight, Commands: commands, V1Coverage:orchestrator.CheckV1Coverage(r.Component,cfg.Workflows[r.Component])}, nil
 }
