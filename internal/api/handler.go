@@ -75,6 +75,9 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 		}
 		defer cleanup()
 		result, err := service.Preflight(r.Context(), request)
+		if err == nil && cfg != nil {
+			err = application.VerifyConfiguredBundleTrust(*cfg, request.BundlePath, result.ArtifactSHA256)
+		}
 		if err != nil {
 			http.Error(w, "preflight rejected", http.StatusUnprocessableEntity)
 			return
