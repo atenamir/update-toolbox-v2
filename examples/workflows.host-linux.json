@@ -231,5 +231,6 @@
       "technical.config-cache",
       "technical.restart"
     ]
-  }
+  },
+  "state_dir": "/var/lib/update-toolbox/state"
 }
