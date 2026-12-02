@@ -52,9 +52,9 @@ func newOperationCmd() *cobra.Command {
 	})
 	var acknowledge bool
 	recover := &cobra.Command{
-		Use: "recover-staging <operation-id>",
+		Use:   "recover-staging <operation-id>",
 		Short: "Retry compensation from a durable staging journal",
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !acknowledge {
 				return errors.New("--ack-offline required: verify the previous process and its external commands have stopped")
