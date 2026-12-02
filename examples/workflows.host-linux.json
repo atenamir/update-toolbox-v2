@@ -7,53 +7,6 @@
   "backup_dir": "/tmp",
   "max_parallel": 1,
   "commands": {
-    "baadbaan.clear-before": {
-      "executable": "/usr/bin/find",
-      "args": [
-        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
-        "-type",
-        "f",
-        "-name",
-        "*.php",
-        "-delete"
-      ],
-      "timeout_seconds": 120
-    },
-    "baadbaan.autoload": {
-      "executable": "/usr/bin/docker",
-      "args": [
-        "exec",
-        "baadbaan_php",
-        "composer",
-        "dump-autoload",
-        "--no-interaction"
-      ],
-      "timeout_seconds": 300
-    },
-    "baadbaan.clear-after": {
-      "executable": "/usr/bin/find",
-      "args": [
-        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
-        "-type",
-        "f",
-        "-name",
-        "*.php",
-        "-delete"
-      ],
-      "timeout_seconds": 120
-    },
-    "baadbaan.migrate": {
-      "executable": "/usr/bin/docker",
-      "args": [
-        "exec",
-        "baadbaan_php",
-        "php",
-        "artisan",
-        "migrate",
-        "--force"
-      ],
-      "timeout_seconds": 600
-    },
     "baadbaan.view-clear": {
       "executable": "/usr/bin/docker",
       "args": [
@@ -75,64 +28,6 @@
         "config:cache"
       ],
       "timeout_seconds": 120
-    },
-    "baadbaan.restart": {
-      "executable": "/usr/bin/docker",
-      "args": [
-        "compose",
-        "-f",
-        "/path/to/compose.yaml",
-        "restart",
-        "baadbaan_php"
-      ],
-      "timeout_seconds": 180
-    },
-    "technical.clear-before": {
-      "executable": "/usr/bin/find",
-      "args": [
-        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
-        "-type",
-        "f",
-        "-name",
-        "*.php",
-        "-delete"
-      ],
-      "timeout_seconds": 120
-    },
-    "technical.autoload": {
-      "executable": "/usr/bin/docker",
-      "args": [
-        "exec",
-        "technical_risk_php",
-        "composer",
-        "dump-autoload",
-        "--no-interaction"
-      ],
-      "timeout_seconds": 300
-    },
-    "technical.clear-after": {
-      "executable": "/usr/bin/find",
-      "args": [
-        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
-        "-type",
-        "f",
-        "-name",
-        "*.php",
-        "-delete"
-      ],
-      "timeout_seconds": 120
-    },
-    "technical.migrate": {
-      "executable": "/usr/bin/docker",
-      "args": [
-        "exec",
-        "technical_risk_php",
-        "php",
-        "artisan",
-        "migrate",
-        "--force"
-      ],
-      "timeout_seconds": 600
     },
     "technical.view-clear": {
       "executable": "/usr/bin/docker",
@@ -156,7 +51,112 @@
       ],
       "timeout_seconds": 120
     },
-    "technical.restart": {
+    "baadbaan.config-clear-before": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.composer-autoload": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "composer",
+        "dump-autoload",
+        "--no-interaction"
+      ],
+      "timeout_seconds": 300
+    },
+    "baadbaan.config-clear-after": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.database-migrate": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "migrate",
+        "--force"
+      ],
+      "timeout_seconds": 600
+    },
+    "baadbaan.restart-service": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "restart",
+        "baadbaan_php"
+      ],
+      "timeout_seconds": 180
+    },
+    "technical.config-clear-before": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.composer-autoload": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "composer",
+        "dump-autoload",
+        "--no-interaction"
+      ],
+      "timeout_seconds": 300
+    },
+    "technical.config-clear-after": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.database-migrate": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "migrate",
+        "--force"
+      ],
+      "timeout_seconds": 600
+    },
+    "technical.restart-service": {
       "executable": "/usr/bin/docker",
       "args": [
         "compose",
@@ -170,22 +170,22 @@
   },
   "workflows": {
     "baadbaan": [
-      "baadbaan.clear-before",
-      "baadbaan.autoload",
-      "baadbaan.clear-after",
-      "baadbaan.migrate",
+      "baadbaan.config-clear-before",
+      "baadbaan.composer-autoload",
+      "baadbaan.config-clear-after",
+      "baadbaan.database-migrate",
       "baadbaan.view-clear",
       "baadbaan.config-cache",
-      "baadbaan.restart"
+      "baadbaan.restart-service"
     ],
     "technical": [
-      "technical.clear-before",
-      "technical.autoload",
-      "technical.clear-after",
-      "technical.migrate",
+      "technical.config-clear-before",
+      "technical.composer-autoload",
+      "technical.config-clear-after",
+      "technical.database-migrate",
       "technical.view-clear",
       "technical.config-cache",
-      "technical.restart"
+      "technical.restart-service"
     ]
   },
   "state_dir": "/var/lib/update-toolbox/state",
