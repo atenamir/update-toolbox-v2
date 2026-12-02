@@ -256,20 +256,34 @@ func TestOperationLockReleaseRemovesFileAndAllowsReacquire(t *testing.T) {
 }
 
 func TestJournalAcceptsBetweenStepCheckpoint(t *testing.T) {
- j:=newLabJournal(t)
- lock,err:=j.Acquire()
- if err!=nil{t.Fatal(err)}
- defer lock.Release()
- manager,err:=NewStateManager(testExecutionPlan())
- if err!=nil{t.Fatal(err)}
- if err:=manager.StartStep(1);err!=nil{t.Fatal(err)}
- if err:=manager.SucceedStep(1);err!=nil{t.Fatal(err)}
- id,err:=NewOperationID()
- if err!=nil{t.Fatal(err)}
- if err:=j.Save(lock,id,manager.Snapshot());err!=nil{t.Fatalf("save between-step checkpoint: %v",err)}
- _,loaded,err:=j.Load()
- if err!=nil{t.Fatal(err)}
- if loaded.Steps[0].Status!=StatusSucceeded || loaded.Steps[1].Status!=StatusPending || loaded.Status!=ExecutionRunning{
-  t.Fatalf("unexpected checkpoint: %+v",loaded)
- }
+	j := newLabJournal(t)
+	lock, err := j.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+	manager, err := NewStateManager(testExecutionPlan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.StartStep(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SucceedStep(1); err != nil {
+		t.Fatal(err)
+	}
+	id, err := NewOperationID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Save(lock, id, manager.Snapshot()); err != nil {
+		t.Fatalf("save between-step checkpoint: %v", err)
+	}
+	_, loaded, err := j.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Steps[0].Status != StatusSucceeded || loaded.Steps[1].Status != StatusPending || loaded.Status != ExecutionRunning {
+		t.Fatalf("unexpected checkpoint: %+v", loaded)
+	}
 }
