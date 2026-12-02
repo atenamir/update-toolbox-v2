@@ -27,6 +27,7 @@ func RestoreStorageToCopy(ctx context.Context,backupDir string)(string,error){
  dest,err:=os.OpenRoot(destDir)
  if err!=nil{return "",err}
  defer dest.Close()
+ if err:=dest.MkdirAll(filepath.Join("storage","app"),0700);err!=nil{return "",err}
  for _,entry:=range manifest.Files{
   if err:=ctx.Err();err!=nil{return "",err}
   if entry.Path=="database.sql"{continue}
