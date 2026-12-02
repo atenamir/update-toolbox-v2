@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+ "reflect"
 	"runtime"
 	"strings"
 
@@ -65,6 +66,7 @@ func (s Service) RunLabWorkflow(ctx context.Context, cfg runtimeconfig.Config, r
 	}
 	return engine.ExecuteVerifiedPlan(ctx, journal, execPlan, &labRunner{
 		commands: plan.Commands, backupDir: r.BackupDir,
+   source:s,request:r.Workflow.Preflight,expected:plan.Preflight,
 	})
 }
 
@@ -77,14 +79,26 @@ func runningUnderWSL() bool {
 }
 
 type labRunner struct {
-	commands  workflow.Plan
-	backupDir string
+ commands workflow.Plan
+ backupDir string
+ source Service
+ request PreflightRequest
+ expected PreflightResult
 }
 
 func (l *labRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
 	switch step.Action {
 	case orchestrator.ActionPreflight:
-		return nil // No-downgrade preflight already checked by PlanWorkflow.
+  // Re-run the same strict version and bundle verification *under* the
+  // exclusive operation lock. Earlier planning is not a mutation gate.
+  current,err:=l.source.Preflight(ctx,l.request)
+  if err!=nil{return fmt.Errorf("locked preflight: %w",err)}
+  if current.FromVersion!=l.expected.FromVersion || current.ToVersion!=l.expected.ToVersion ||
+   !reflect.DeepEqual(current.Components,l.expected.Components) ||
+   !reflect.DeepEqual(current.Target,l.expected.Target){
+   return fmt.Errorf("bundle or installed versions changed since planning")
+  }
+  return nil
 	case orchestrator.ActionBackup, orchestrator.ActionVerify:
 		_, err := servicebackup.Verify(l.backupDir)
 		return err
