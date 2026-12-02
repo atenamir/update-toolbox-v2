@@ -136,3 +136,17 @@ func TestOperationLockRefusesReplacedFile(t *testing.T){
  if string(data)!="another process"{t.Fatal("removed replacement lock")}
  _=lock.file.Close()
 }
+
+func TestOperationLockReleaseRemovesFileAndAllowsReacquire(t *testing.T) {
+ j:=newLabJournal(t)
+ lock,err:=j.Acquire()
+ if err!=nil{t.Fatal(err)}
+ if err:=lock.Release();err!=nil{t.Fatalf("release lock: %v",err)}
+ if _,err:=os.Lstat(filepath.Join(j.dir,"operation.lock"));!os.IsNotExist(err){
+  t.Fatalf("lock file not removed: %v",err)
+ }
+ if err:=lock.Release();err==nil{t.Fatal("double release should fail")}
+ next,err:=j.Acquire()
+ if err!=nil{t.Fatalf("reacquire lock: %v",err)}
+ if err:=next.Release();err!=nil{t.Fatal(err)}
+}
