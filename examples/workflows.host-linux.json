@@ -166,6 +166,28 @@
         "technical_risk_php"
       ],
       "timeout_seconds": 180
+    },
+    "baadbaan.health-check": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "migrate:status"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.health-check": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "migrate:status"
+      ],
+      "timeout_seconds": 120
     }
   },
   "workflows": {

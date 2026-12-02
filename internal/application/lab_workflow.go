@@ -43,6 +43,16 @@ func (s Service) RunLabWorkflow(ctx context.Context, cfg runtimeconfig.Config, r
 	if !plan.V1Coverage.Complete {
 		return zero, fmt.Errorf("unsafe V1 workflow for %q: exact stage order required (%d missing command stages)", r.Workflow.Component, len(plan.V1Coverage.Missing))
 	}
+	healthName := r.Workflow.Component + ".health-check"
+	if _, ok := cfg.Commands[healthName]; !ok {
+		return zero, fmt.Errorf("required health check %q is not configured", healthName)
+	}
+	healthConfig := cfg
+	healthConfig.Workflows = map[string][]string{r.Workflow.Component: {healthName}}
+	health, err := workflow.BuildPlan(healthConfig, r.Workflow.Component)
+	if err != nil {
+		return zero, err
+	}
 	snapshot, cleanup, err := patch.CaptureBundleSnapshot(r.Workflow.Preflight.BundlePath)
 	if err != nil {
 		return zero, err
@@ -82,7 +92,7 @@ func (s Service) RunLabWorkflow(ctx context.Context, cfg runtimeconfig.Config, r
 		FromVersion: plan.Preflight.FromVersion, ToVersion: plan.Preflight.ToVersion, Steps: steps,
 	}
 	return engine.ExecuteVerifiedPlan(ctx, journal, execPlan, &labRunner{
-		commands: plan.Commands, backupDir: r.BackupDir,
+		commands: plan.Commands, health: health, backupDir: r.BackupDir,
 		source: s, request: r.Workflow.Preflight, expected: plan.Preflight,
 	})
 }
@@ -97,6 +107,7 @@ func runningUnderWSL() bool {
 
 type labRunner struct {
 	commands  workflow.Plan
+	health    workflow.Plan
 	backupDir string
 	source    Service
 	request   PreflightRequest
@@ -119,9 +130,20 @@ func (l *labRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
 			return fmt.Errorf("bundle or installed versions changed since planning")
 		}
 		return nil
-	case orchestrator.ActionBackup, orchestrator.ActionVerify:
-		_, err := servicebackup.Verify(l.backupDir)
-		return err
+	case orchestrator.ActionBackup:
+		backup, err := servicebackup.Verify(l.backupDir)
+		if err != nil {
+			return err
+		}
+		if backup.Service != step.Component {
+			return fmt.Errorf("backup component mismatch")
+		}
+		return nil
+	case orchestrator.ActionVerify:
+		if _, err := servicebackup.Verify(l.backupDir); err != nil {
+			return err
+		}
+		return workflow.Run(ctx, l.health, nil)
 	case orchestrator.ActionApply:
 		for _, command := range l.commands.Steps {
 			if command.Name == step.Command {
