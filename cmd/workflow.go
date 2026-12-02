@@ -52,6 +52,6 @@ func newWorkflowCmd() *cobra.Command {
 	plan.Flags().Var(&schemes, "version-scheme", "Repeat: component=auto|semver|numeric|opaque")
 	_ = plan.MarkFlagRequired("component")
 	root.AddCommand(plan)
- root.AddCommand(newWorkflowLabCmd())
+	root.AddCommand(newWorkflowLabCmd())
 	return root
 }
