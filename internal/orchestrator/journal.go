@@ -103,10 +103,23 @@ func validateRecordedState(s ExecutionSnapshot)error{
 
 // Save writes a complete snapshot atomically by writing a private temporary
 // file, syncing it, and renaming it over the previous record.
-// Callers MUST hold this Journal's exclusive lock across all transitions.
+// Caller must provide this Journal's active exclusive lock.
 // On Windows directory fsync is unavailable; see deployment documentation.
-func (j *Journal) Save(operationID string,state ExecutionSnapshot)error{
+func (j *Journal) Save(lock *OperationLock,operationID string,state ExecutionSnapshot)error{
  if j==nil{return errors.New("journal required")}
+ if lock==nil{return errors.New("active operation lock required")}
+ lock.mu.Lock()
+ defer lock.mu.Unlock()
+ if lock.released || lock.file==nil || lock.path!=filepath.Join(j.dir,"operation.lock"){
+  return errors.New("journal requires its own active operation lock")
+ }
+ held,err:=lock.file.Stat()
+ if err!=nil{return err}
+ pathInfo,err:=os.Lstat(lock.path)
+ if err!=nil{return err}
+ if !pathInfo.Mode().IsRegular() || !os.SameFile(held,pathInfo){
+  return errors.New("operation lock replaced or invalid")
+ }
  if !validOperationID(operationID){return errors.New("invalid operation ID")}
  if err:=validateRecordedState(state);err!=nil{return err}
  record:=journalRecord{FormatVersion:1,OperationID:operationID,SavedAt:time.Now().UTC(),State:state}
