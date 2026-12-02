@@ -22,11 +22,8 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 		t.Skip("Linux amd64 Debian-family staging fixture")
 	}
 	bundle := testBundle(t)
-	for _, fail := range []bool{false, true} {
-		name := "success"
-		if fail {
-			name = "compensation"
-		}
+	for _, name := range []string{"success", "compensation", "backup-failure"} {
+		fail := name != "success"
 		t.Run(name, func(t *testing.T) {
 			state, err := os.MkdirTemp(".", ".staging-test-*")
 			if err != nil {
@@ -55,7 +52,10 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			cfg.Commands["baadbaan.snapshot-backup"] = runtimeconfig.Command{Executable: "/bin/cp", Args: []string{"{version_file}", "{operation_dir}"}}
 			cfg.Commands["baadbaan.rollback"] = runtimeconfig.Command{Executable: "/bin/sh", Args: []string{"-c", "cp -- \"$1/version.txt\" \"$2\"", "rollback", "{operation_dir}", "{version_file}"}}
 			cfg.Commands["baadbaan.files-apply"] = runtimeconfig.Command{Executable: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$1\" > \"$2\"", "apply", "{to_version}", "{version_file}"}}
-			if fail {
+			if name == "backup-failure" {
+				cfg.Commands["baadbaan.snapshot-backup"] = runtimeconfig.Command{Executable: "/bin/false"}
+				cfg.Commands["baadbaan.rollback"] = runtimeconfig.Command{Executable: "/bin/false"}
+			} else if fail {
 				cfg.Commands["baadbaan.health-check"] = runtimeconfig.Command{Executable: "/bin/false"}
 			}
 			result, err := (Service{}).RunStagingUpdate(context.Background(), cfg, bundle)
@@ -70,6 +70,16 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 				}
 			} else if err != nil || result.State.Status != orchestrator.ExecutionSucceeded {
 				t.Fatalf("expected successful operation: %+v %v", result, err)
+			}
+			bound, err := os.ReadFile(filepath.Join(result.Workspace, "operation-id"))
+			if err != nil || string(bound) != result.OperationID+"\n" {
+				t.Fatalf("workspace not linked to journal: %q %v", bound, err)
+			}
+			if name == "backup-failure" {
+				status, err := os.ReadFile(filepath.Join(result.Workspace, "recovery-status.txt"))
+				if err != nil || string(status) != "compensation completed; manual reconciliation required\n" {
+					t.Fatalf("backup failure incorrectly attempted rollback: %q %v", status, err)
+				}
 			}
 			got, err := os.ReadFile(versionPath)
 			if err != nil || string(got) != want {

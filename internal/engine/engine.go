@@ -26,6 +26,12 @@ type FailureHandler interface {
 	RecoverFailure(context.Context) error
 }
 
+// OperationBinder links durable runner artifacts to the journal operation ID
+// before any external step is allowed to execute.
+type OperationBinder interface {
+	BindOperation(string) error
+}
+
 type Result struct {
 	OperationID string                         `json:"operation_id"`
 	State       orchestrator.ExecutionSnapshot `json:"state"`
@@ -84,6 +90,11 @@ func ExecuteVerifiedPlan(
 	}
 	if err := journal.Save(lock, id, manager.Snapshot()); err != nil {
 		return zero, err
+	}
+	if binder, ok := runner.(OperationBinder); ok {
+		if err := binder.BindOperation(id); err != nil {
+			return Result{OperationID: id, State: manager.Snapshot()}, fmt.Errorf("bind operation artifacts: %w", err)
+		}
 	}
 	if recovery, ok := runner.(FailureHandler); ok {
 		defer func() {

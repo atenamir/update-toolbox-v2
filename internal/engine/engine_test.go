@@ -107,3 +107,44 @@ func TestExecutionRejectsBadPlanAndDependencies(t *testing.T) {
 		t.Fatal("missing runner accepted")
 	}
 }
+
+type compensatingRunner struct {
+	fakeRunner
+	journal *orchestrator.Journal
+	recovered bool
+	bound string
+}
+
+func (r *compensatingRunner) BindOperation(id string) error {
+	r.bound = id
+	return nil
+}
+
+func (r *compensatingRunner) RecoverFailure(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	lock, err := r.journal.Acquire()
+	if err == nil {
+		_ = lock.Release()
+		return errors.New("compensation ran outside the operation lock")
+	}
+	r.recovered = true
+	return nil
+}
+
+func TestCompensationRunsBeforeUnlockAndBindsOperation(t *testing.T) {
+	j := journal(t)
+	r := &compensatingRunner{fakeRunner: fakeRunner{failAt: 3}, journal: j}
+	result, err := ExecuteVerifiedPlan(context.Background(), j, plan(), r)
+	if err == nil || !r.recovered || result.OperationID == "" || r.bound != result.OperationID {
+		t.Fatalf("operation binding or compensation failed: %+v %v", result, err)
+	}
+	lock, err := j.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+}

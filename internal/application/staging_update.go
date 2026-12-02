@@ -80,6 +80,10 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		component := part.Name
 		runner.targets[component] = part.ToVersion
 		runner.sources[component] = part.FromVersion
+		componentDir := filepath.Join(dir, component)
+		if err := os.Mkdir(componentDir, 0700); err != nil {
+			return zero, err
+		}
 		if !orchestrator.CheckV1Coverage(component, cfg.Workflows[component]).Complete {
 			return zero, fmt.Errorf("incomplete V1 command sequence for %q", component)
 		}
@@ -99,7 +103,8 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		values := map[string]string{
 			"{bundle_snapshot}":   snapshot,
 			"{component_archive}": filepath.Join(artifactDir, filepath.FromSlash(part.Archive)),
-			"{operation_dir}":     dir,
+			"{operation_dir}":     componentDir,
+			"{update_dir}":        dir,
 			"{version_file}":      request.VersionFiles[component],
 			"{from_version}":      part.FromVersion,
 			"{to_version}":        part.ToVersion,
@@ -113,7 +118,10 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			runner.commands[command.Name] = workflow.Plan{Component: component, Steps: []workflow.Step{command}}
 		}
 		add(component, orchestrator.ActionBackup, component+".maintenance-enter")
-		add(component, orchestrator.ActionBackup, component+".snapshot-backup")
+	}
+	// Quiesce every changed component before taking any coordinated snapshot.
+	for _, part := range manifest.Components {
+		add(part.Name, orchestrator.ActionBackup, part.Name+".snapshot-backup")
 	}
 	for _, step := range preflight.V1StagePlan.Steps {
 		if step.Action == orchestrator.ActionPreflight || step.Action == orchestrator.ActionVerify {
@@ -145,6 +153,26 @@ type stagingRunner struct {
 	workspace string
 	entered   []string
 	backedUp  []string
+	mutationStarted bool
+}
+
+func (r *stagingRunner) BindOperation(id string) error {
+	file, err := os.OpenFile(filepath.Join(r.workspace, "operation-id"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.WriteString(id + "\n")
+	if writeErr == nil {
+		writeErr = file.Sync()
+	}
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	dir, err := os.Open(r.workspace)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
@@ -161,6 +189,9 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 	component := step.Component
 	if step.Command == component+".maintenance-enter" {
 		r.entered = append(r.entered, component)
+	}
+	if (step.Action == orchestrator.ActionApply && step.Command != component+".maintenance-exit") || step.Action == orchestrator.ActionDockerDown {
+		r.mutationStarted = true
 	}
 	if err := r.run(ctx, step.Command); err != nil {
 		return err
@@ -198,18 +229,26 @@ func (r *stagingRunner) run(ctx context.Context, name string) error {
 // The failed operation remains blocked for operator reconciliation.
 func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 	var recoveryErr error
-	for i := len(r.backedUp) - 1; i >= 0; i-- {
-		component := r.backedUp[i]
-		if err := r.run(ctx, component+".maintenance-enter"); err != nil {
-			recoveryErr = errors.Join(recoveryErr, err)
-			continue
+	// Do not restore a snapshot when no application mutation was attempted.
+	// Once mutation begins, stop all changed services before restoring any of
+	// them, so cross-service traffic cannot corrupt a partially restored state.
+	if r.mutationStarted {
+		for _, component := range r.entered {
+			if err := r.run(ctx, component+".maintenance-enter"); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+			}
 		}
-		if err := r.run(ctx, component+".rollback"); err != nil {
-			recoveryErr = errors.Join(recoveryErr, err)
-			continue
-		}
-		if err := r.checkVersion(ctx, component, r.sources[component]); err != nil {
-			recoveryErr = errors.Join(recoveryErr, err)
+		if recoveryErr == nil {
+			for i := len(r.backedUp) - 1; i >= 0; i-- {
+				component := r.backedUp[i]
+				if err := r.run(ctx, component+".rollback"); err != nil {
+					recoveryErr = errors.Join(recoveryErr, err)
+					continue
+				}
+				if err := r.checkVersion(ctx, component, r.sources[component]); err != nil {
+					recoveryErr = errors.Join(recoveryErr, err)
+				}
+			}
 		}
 	}
 	if recoveryErr == nil {
