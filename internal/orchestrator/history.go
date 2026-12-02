@@ -2,6 +2,8 @@ package orchestrator
 
 import (
  "bytes"
+ "encoding/json"
+ "io"
  "errors"
  "fmt"
  "os"
@@ -69,3 +71,31 @@ func syncJournalDirectory(directory string)error{
  if err!=nil{return err}
  return closeErr
 }
+
+ // LoadHistory returns one completed archived snapshot by exact operation ID.
+ // It never mutates the journal and rejects corrupt, oversized, or untrusted
+ // paths. Completed history is readable even when a new operation is active.
+ func (j *Journal)LoadHistory(id string)(ExecutionSnapshot,error){
+  var zero ExecutionSnapshot
+  if j==nil || !validOperationID(id){return zero,errors.New("invalid history operation ID")}
+  filename:=filepath.Join(j.dir,"history",id+".json")
+  info,err:=os.Lstat(filename)
+  if err!=nil{return zero,err}
+  if !info.Mode().IsRegular() || info.Size()>journalMaxBytes{return zero,errors.New("invalid history file")}
+  file,err:=os.Open(filename)
+  if err!=nil{return zero,err}
+  defer file.Close()
+  opened,err:=file.Stat()
+  if err!=nil{return zero,err}
+  if !opened.Mode().IsRegular() || !os.SameFile(info,opened){return zero,errors.New("history file changed during open")}
+  data,err:=io.ReadAll(io.LimitReader(file,journalMaxBytes+1))
+  if err!=nil{return zero,err}
+  if int64(len(data))>journalMaxBytes{return zero,errors.New("oversized history")}
+  var record journalRecord
+  if err:=json.Unmarshal(data,&record);err!=nil{return zero,err}
+  if record.FormatVersion!=1 || record.OperationID!=id || record.State.Status!=ExecutionSucceeded{
+   return zero,errors.New("invalid archived operation")
+  }
+  if err:=validateRecordedState(record.State);err!=nil{return zero,err}
+  return record.State,nil
+ }
