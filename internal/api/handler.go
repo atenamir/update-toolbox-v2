@@ -60,7 +60,11 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 			http.Error(w, "unexpected trailing JSON", http.StatusBadRequest)
 			return
 		}
-		result, err := service.Preflight(r.Context(), request)
+		if err := enforcePreflightScope(cfg,request); err != nil {
+    http.Error(w,"request outside approved API inventory",http.StatusUnprocessableEntity)
+    return
+   }
+   result, err := service.Preflight(r.Context(), request)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
@@ -90,7 +94,11 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 				http.Error(w, "unexpected trailing JSON", http.StatusBadRequest)
 				return
 			}
-			result, err := service.PlanWorkflow(r.Context(), *cfg, request)
+			if err := enforcePreflightScope(cfg,request.Preflight); err != nil {
+     http.Error(w,"request outside approved API inventory",http.StatusUnprocessableEntity)
+     return
+    }
+    result, err := service.PlanWorkflow(r.Context(), *cfg, request)
 			if err != nil {
 				// Do not leak absolute host filesystem paths or command arguments.
 				http.Error(w, "workflow preflight or configuration rejected", http.StatusUnprocessableEntity)
