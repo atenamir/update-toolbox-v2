@@ -110,9 +110,9 @@ func TestExecutionRejectsBadPlanAndDependencies(t *testing.T) {
 
 type compensatingRunner struct {
 	fakeRunner
-	journal *orchestrator.Journal
+	journal   *orchestrator.Journal
 	recovered bool
-	bound string
+	bound     string
 }
 
 func (r *compensatingRunner) BindOperation(id string) error {
