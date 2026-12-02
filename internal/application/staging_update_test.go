@@ -81,6 +81,19 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 					t.Fatalf("backup failure incorrectly attempted rollback: %q %v", status, err)
 				}
 			}
+			if name == "compensation" {
+				// Simulate interrupted compensation by replacing the installed
+				// version after the original runner has exited.
+				if err := os.WriteFile(versionPath, []byte("v1.1.0\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := RecoverStagingOperation(context.Background(), cfg, result.OperationID); err != nil {
+					t.Fatal(err)
+				}
+				if err := RecoverStagingOperation(context.Background(), cfg, "wrong-operation"); err == nil {
+					t.Fatal("wrong recovery ID accepted")
+				}
+			}
 			got, err := os.ReadFile(versionPath)
 			if err != nil || string(got) != want {
 				t.Fatalf("version=%q err=%v want=%q", got, err, want)

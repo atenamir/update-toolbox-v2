@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -49,5 +50,23 @@ func newOperationCmd() *cobra.Command {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(status)
 		},
 	})
+	var acknowledge bool
+	recover := &cobra.Command{
+		Use: "recover-staging <operation-id>",
+		Short: "Retry compensation from a durable staging journal",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !acknowledge {
+				return errors.New("--ack-offline required: verify the previous process and its external commands have stopped")
+			}
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
+				return err
+			}
+			return application.RecoverStagingOperation(cmd.Context(), cfg, args[0])
+		},
+	}
+	recover.Flags().BoolVar(&acknowledge, "ack-offline", false, "Confirm previous execution and external commands are stopped")
+	root.AddCommand(recover)
 	return root
 }

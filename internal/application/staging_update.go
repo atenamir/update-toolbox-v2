@@ -157,6 +157,9 @@ type stagingRunner struct {
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
+	if err := r.saveRecoveryPlan(id); err != nil {
+		return err
+	}
 	file, err := os.OpenFile(filepath.Join(r.workspace, "operation-id"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -263,7 +266,7 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 		if recoveryErr != nil {
 			status = "compensation failed; manual reconciliation required\n"
 		}
-		if err := os.WriteFile(filepath.Join(r.workspace, "recovery-status.txt"), []byte(status), 0600); err != nil {
+		if err := writeRecoveryFile(r.workspace, "recovery-status.txt", []byte(status)); err != nil {
 			recoveryErr = errors.Join(recoveryErr, err)
 		}
 	}

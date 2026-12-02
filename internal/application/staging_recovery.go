@@ -1,0 +1,186 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/workflow"
+)
+
+const recoveryPlanLimit = 1 << 20
+
+type recoveryPlan struct {
+	OperationID string                   `json:"operation_id"`
+	Versions    map[string]string        `json:"version_files"`
+	Sources     map[string]string        `json:"source_versions"`
+	Commands    map[string]workflow.Plan `json:"commands"`
+}
+
+// Write an atomic, durable private record before any service is mutated.
+func writeRecoveryFile(dir, name string, data []byte) error {
+	f, err := os.CreateTemp(dir, ".recovery-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(data)
+	if writeErr == nil {
+		writeErr = f.Sync()
+	}
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), filepath.Join(dir, name)); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
+
+func (r *stagingRunner) saveRecoveryPlan(id string) error {
+	p := recoveryPlan{OperationID: id, Versions: r.request.VersionFiles,
+		Sources: r.sources, Commands: map[string]workflow.Plan{}}
+	for component := range r.sources {
+		for _, suffix := range []string{"maintenance-enter", "maintenance-exit", "rollback"} {
+			name := component + "." + suffix
+			p.Commands[name] = r.commands[name]
+		}
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if len(data) > recoveryPlanLimit {
+		return errors.New("recovery plan too large")
+	}
+	return writeRecoveryFile(r.workspace, "recovery-plan.json", data)
+}
+
+func readRecoveryPlan(root *os.Root, name string) (recoveryPlan, error) {
+	var p recoveryPlan
+	info, err := root.Lstat(name)
+	if err != nil {
+		return p, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > recoveryPlanLimit || info.Mode().Perm()&0077 != 0 {
+		return p, errors.New("invalid private recovery plan")
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return p, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return p, err
+	}
+	if !os.SameFile(info, opened) {
+		return p, errors.New("recovery plan changed")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, recoveryPlanLimit+1))
+	if err != nil {
+		return p, err
+	}
+	if len(data) > recoveryPlanLimit {
+		return p, errors.New("recovery plan too large")
+	}
+	return p, json.Unmarshal(data, &p)
+}
+
+// RecoverStagingOperation reconstructs compensation from a durable journal.
+// A stale lock is deliberately not removed here: an operator must first
+// establish that the old process and its external commands are stopped.
+func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id string) (resultErr error) {
+	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution {
+		return errors.New("recovery requires explicit Linux staging configuration")
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	journal, err := orchestrator.OpenJournal(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	lock, err := journal.Acquire()
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, lock.Release()) }()
+	current, state, err := journal.Load()
+	if err != nil {
+		return err
+	}
+	if current != id || state.Status == orchestrator.ExecutionSucceeded {
+		return errors.New("only the exact unresolved operation can be recovered")
+	}
+	root, err := os.OpenRoot(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := os.ReadDir(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	var p recoveryPlan
+	var workspace string
+	for _, entry := range entries {
+		if !entry.IsDir() || len(entry.Name()) < 7 || entry.Name()[:7] != "update-" {
+			continue
+		}
+		candidate, err := readRecoveryPlan(root, filepath.Join(entry.Name(), "recovery-plan.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if candidate.OperationID == id {
+			if workspace != "" {
+				return errors.New("multiple recovery workspaces match the operation")
+			}
+			p = candidate
+			workspace = filepath.Join(cfg.StateDir, entry.Name())
+		}
+	}
+	if workspace == "" {
+		return errors.New("durable recovery plan unavailable")
+	}
+	r := stagingRunner{workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
+		sources: p.Sources, commands: p.Commands}
+	for _, item := range state.Steps {
+		if item.Status == orchestrator.StatusPending {
+			break
+		}
+		step := item.Step
+		c := step.Component
+		if p.Versions[c] == "" || p.Versions[c] != cfg.VersionFiles[c] || p.Sources[c] == "" {
+			return fmt.Errorf("recovery inventory changed for %q", c)
+		}
+		switch {
+		case step.Command == c+".maintenance-enter":
+			r.entered = append(r.entered, c)
+		case step.Command == c+".snapshot-backup" && item.Status == orchestrator.StatusSucceeded:
+			r.backedUp = append(r.backedUp, c)
+		case (step.Action == orchestrator.ActionApply && step.Command != c+".maintenance-exit") || step.Action == orchestrator.ActionDockerDown:
+			r.mutationStarted = true
+		}
+	}
+	if r.mutationStarted && len(r.backedUp) != len(r.entered) {
+		return errors.New("incomplete coordinated snapshots; manual recovery required")
+	}
+	// The journal remains unresolved until independently inspected. Never
+	// represent a failed update as successful merely because compensation ran.
+	return r.RecoverFailure(ctx)
+}
