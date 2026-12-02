@@ -49,3 +49,35 @@ func TestPreflightScopeRequiresApprovedInventory(t *testing.T) {
 		t.Fatal("missing API inventory allowed")
 	}
 }
+
+func TestScopedSnapshotDoesNotReopenRequestPaths(t *testing.T) {
+	root := t.TempDir()
+	bundle := filepath.Join(root, "bundle.tar.gz")
+	version := filepath.Join(root, "version.txt")
+	for path, data := range map[string]string{bundle: "original bundle", version: "1.0.0"} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := runtimeconfig.Default()
+	cfg.BundleRoot = root
+	cfg.VersionFiles = map[string]string{"baadbaan": version}
+	req := application.PreflightRequest{BundlePath: bundle, VersionFiles: cfg.VersionFiles}
+	snapshot, cleanup, err := snapshotPreflightScope(&cfg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if err := os.WriteFile(bundle, []byte("replaced bundle"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(version, []byte("2.0.0"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{snapshot.BundlePath: "original bundle", snapshot.VersionFiles["baadbaan"]: "1.0.0"} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("snapshot changed: %q, %v", got, err)
+		}
+	}
+}
