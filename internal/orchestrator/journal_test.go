@@ -87,7 +87,10 @@ func TestJournalRejectsInvalidSnapshotAndOperationID(t *testing.T){
  journal:=newLabJournal(t)
  manager,err:=NewStateManager(testExecutionPlan())
  if err!=nil{t.Fatal(err)}
- if err:=journal.Save("../bad",manager.Snapshot());err==nil{t.Fatal("invalid operation ID accepted")}
+ lock,err:=journal.Acquire()
+ if err!=nil{t.Fatal(err)}
+ defer lock.Release()
+ if err:=journal.Save(lock,"../bad",manager.Snapshot());err==nil{t.Fatal("invalid operation ID accepted")}
  id,err:=NewOperationID()
  if err!=nil{t.Fatal(err)}
  snapshot:=manager.Snapshot()
