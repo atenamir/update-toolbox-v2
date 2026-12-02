@@ -18,6 +18,7 @@ import (
 type Config struct {
  Target Target `json:"target"`
  BackupDir string `json:"backup_dir"`
+ StateDir string `json:"state_dir,omitempty"`
  MaxParallel int `json:"max_parallel"`
  Commands map[string]Command `json:"commands,omitempty"`
  Workflows map[string][]string `json:"workflows,omitempty"`
@@ -80,6 +81,7 @@ func Load(path string) (Config,error) {
   {"TOOLBOX_LINUX_DISTRO",&c.Target.Distro},
   {"TOOLBOX_LINUX_FAMILY",&c.Target.Family},
   {"TOOLBOX_BACKUP_DIR",&c.BackupDir},
+  {"TOOLBOX_STATE_DIR",&c.StateDir},
  } {
   if value,ok:=os.LookupEnv(item.name);ok{*item.dest=value}
  }
@@ -126,6 +128,24 @@ func (c Config) Validate() error {
  } else {
   if c.BackupDir=="" || !path.IsAbs(c.BackupDir) || strings.Contains(c.BackupDir,"\\") {
    return fmt.Errorf("backup_dir must be an absolute POSIX path")
+  }
+ }
+ // State is durable operational metadata, distinct from temporary backup
+ // workspace. A configured Linux state path must not use volatile /tmp.
+ if c.StateDir!=""{
+  if c.Target.OS=="windows" {
+   if !filepath.IsAbs(c.StateDir){return fmt.Errorf("state_dir must be an absolute Windows path")}
+  }else{
+   if !path.IsAbs(c.StateDir) || strings.Contains(c.StateDir,"\\"){
+    return fmt.Errorf("state_dir must be an absolute POSIX path")
+   }
+   cleaned:=path.Clean(c.StateDir)
+   if cleaned=="/" || cleaned=="/tmp" || strings.HasPrefix(cleaned,"/tmp/") ||
+    cleaned=="/run" || strings.HasPrefix(cleaned,"/run/") ||
+    cleaned=="/var/tmp" || strings.HasPrefix(cleaned,"/var/tmp/") ||
+    cleaned=="/dev/shm" || strings.HasPrefix(cleaned,"/dev/shm/"){
+    return fmt.Errorf("state_dir must reside on a persistent host filesystem")
+   }
   }
  }
  // All Linux customer backups must stay under /tmp.
