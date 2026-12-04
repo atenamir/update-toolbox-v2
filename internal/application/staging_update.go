@@ -82,37 +82,45 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if preflight.ArtifactSHA256 != digest {
 		return zero, errors.New("authenticated snapshot identity changed")
 	}
-	changed := make(map[string]patch.BundleComponent,len(manifest.Components))
-	for _,part:=range manifest.Components { changed[part.Name]=part }
-	affected,err:=cfg.Affected(preflight.Components)
-	if err!=nil { return zero,err }
+	changed := make(map[string]patch.BundleComponent, len(manifest.Components))
+	for _, part := range manifest.Components {
+		changed[part.Name] = part
+	}
+	affected, err := cfg.Affected(preflight.Components)
+	if err != nil {
+		return zero, err
+	}
 	runner := &stagingRunner{
 		service: s, request: request, digest: preflight.ArtifactSHA256,
 		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},
 		workspace: dir, protectedPaths: cfg.ProtectedPaths,
-		archives: map[string]componentArchiveIdentity{}, versionFiles:map[string]string{},
+		archives: map[string]componentArchiveIdentity{}, versionFiles: map[string]string{},
 	}
 	plan := orchestrator.ExecutionPlan{FromVersion: manifest.FromVersion, ToVersion: manifest.ToVersion}
 	add := func(component string, action orchestrator.Action, name string) {
 		plan.Steps = append(plan.Steps, orchestrator.Step{Number: len(plan.Steps) + 1, Component: component, Action: action, Command: name})
 	}
 	add(manifest.Components[0].Name, orchestrator.ActionPreflight, "locked-preflight")
-	for _,component:=range affected {
-		part,willChange:=changed[component]
-		versionPath:=cfg.VersionFiles[component]
-		if versionPath=="" { return zero,fmt.Errorf("affected component %q requires configured version file",component) }
-		runner.versionFiles[component]=versionPath
-		archivePath:=""
+	for _, component := range affected {
+		part, willChange := changed[component]
+		versionPath := cfg.VersionFiles[component]
+		if versionPath == "" {
+			return zero, fmt.Errorf("affected component %q requires configured version file", component)
+		}
+		runner.versionFiles[component] = versionPath
+		archivePath := ""
 		if willChange {
-			runner.targets[component]=part.ToVersion
-			runner.sources[component]=part.FromVersion
-			archivePath=filepath.Join(artifactDir,filepath.FromSlash(part.Archive))
-			runner.archives[component]=componentArchiveIdentity{path:archivePath,digest:part.SHA256}
+			runner.targets[component] = part.ToVersion
+			runner.sources[component] = part.FromVersion
+			archivePath = filepath.Join(artifactDir, filepath.FromSlash(part.Archive))
+			runner.archives[component] = componentArchiveIdentity{path: archivePath, digest: part.SHA256}
 		} else {
-			installed,err:=(version.FileSource{Path:versionPath}).Detect(ctx)
-			if err!=nil { return zero,fmt.Errorf("affected component %q: %w",component,err) }
-			runner.sources[component]=installed.String()
-			runner.targets[component]=installed.String()
+			installed, err := (version.FileSource{Path: versionPath}).Detect(ctx)
+			if err != nil {
+				return zero, fmt.Errorf("affected component %q: %w", component, err)
+			}
+			runner.sources[component] = installed.String()
+			runner.targets[component] = installed.String()
 		}
 		componentDir := filepath.Join(dir, component)
 		if err := os.Mkdir(componentDir, 0700); err != nil {
@@ -120,8 +128,10 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		}
 		var names []string
 		if willChange {
-			if !orchestrator.CheckV1Coverage(component,cfg.Workflows[component]).Complete { return zero,fmt.Errorf("incomplete V1 command sequence for %q",component) }
-			names=append(names,cfg.Workflows[component]...)
+			if !orchestrator.CheckV1Coverage(component, cfg.Workflows[component]).Complete {
+				return zero, fmt.Errorf("incomplete V1 command sequence for %q", component)
+			}
+			names = append(names, cfg.Workflows[component]...)
 		}
 		for _, suffix := range []string{"maintenance-enter", "snapshot-backup", "internal-start", "health-check", "maintenance-exit", "rollback", "rollback-health-check"} {
 			names = append(names, component+"."+suffix)
@@ -140,9 +150,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			"{component_archive}": archivePath,
 			"{operation_dir}":     componentDir,
 			"{update_dir}":        dir,
-			"{version_file}": versionPath,
-			"{from_version}": runner.sources[component],
-			"{to_version}": runner.targets[component],
+			"{version_file}":      versionPath,
+			"{from_version}":      runner.sources[component],
+			"{to_version}":        runner.targets[component],
 		}
 		for _, command := range commands.Steps {
 			for i, arg := range command.Args {
@@ -155,7 +165,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		add(component, orchestrator.ActionBackup, component+".maintenance-enter")
 	}
 	// Quiesce all affected services before taking any coordinated snapshot.
-	for _,component:=range affected { add(component,orchestrator.ActionBackup,component+".snapshot-backup") }
+	for _, component := range affected {
+		add(component, orchestrator.ActionBackup, component+".snapshot-backup")
+	}
 	for _, step := range preflight.V1StagePlan.Steps {
 		if step.Action == orchestrator.ActionPreflight || step.Action == orchestrator.ActionVerify {
 			continue
@@ -164,10 +176,16 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	// Internal readiness is separate from releasing public traffic. Keep
 	// the write fence in place until every affected component is healthy.
-	for _,component:=range affected { add(component,orchestrator.ActionApply,component+".internal-start") }
-	for _,component:=range affected { add(component,orchestrator.ActionVerify,component+".health-check") }
+	for _, component := range affected {
+		add(component, orchestrator.ActionApply, component+".internal-start")
+	}
+	for _, component := range affected {
+		add(component, orchestrator.ActionVerify, component+".health-check")
+	}
 	add(manifest.Components[0].Name, orchestrator.ActionVerify, "verified-before-release")
-	for _,component:=range affected { add(component,orchestrator.ActionApply,component+".maintenance-exit") }
+	for _, component := range affected {
+		add(component, orchestrator.ActionApply, component+".maintenance-exit")
+	}
 	result, err := engine.ExecuteVerifiedPlan(ctx, journal, plan, runner)
 	retain = result.OperationID != ""
 	if !retain {
@@ -183,8 +201,8 @@ type componentArchiveIdentity struct {
 
 type stagingRunner struct {
 	service                    Service
-	request PreflightRequest
-	versionFiles map[string]string
+	request                    PreflightRequest
+	versionFiles               map[string]string
 	digest                     string
 	commands                   map[string]workflow.Plan
 	targets                    map[string]string
@@ -230,7 +248,11 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		if current.ArtifactSHA256 != r.digest {
 			return errors.New("artifact identity changed under operation lock")
 		}
-		for component,source:=range r.sources { if err:=r.checkVersion(ctx,component,source);err!=nil { return err } }
+		for component, source := range r.sources {
+			if err := r.checkVersion(ctx, component, source); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	component := step.Component
@@ -372,7 +394,9 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 	return recoveryErr
 }
 
-func (r *stagingRunner) operationVersions()map[string]string {
-	if r.versionFiles!=nil { return r.versionFiles }
+func (r *stagingRunner) operationVersions() map[string]string {
+	if r.versionFiles != nil {
+		return r.versionFiles
+	}
 	return r.request.VersionFiles
 }
