@@ -42,3 +42,38 @@ Do not enable customer execution merely because the staging tests pass.
 ## Security and verification
 
 The initial govulncheck run 47314869204 reported 15 reachable standard-library vulnerabilities on Go 1.26.4. The highest fixed version in the scanner output was Go 1.26.11; the module minimum is raised accordingly. All tests and the vulnerability scan must pass on the new revision. Native backup and recovery passed all nine synthetic integration jobs in staging run 47313995674 on 9bb5b8fc0c1f1948a15533bcaa2f6e83c17be6e0; that result does not certify later revisions or production installations.
+
+## Additional recovery hardening
+
+Operation-bound Docker service backups capture a bounded inventory of visible
+tables, views, routines, triggers and events before and after the dump. New
+snapshots bind this inventory into the completion-checked manifest. Before
+SQL import, unexpected objects require controlled offline reconciliation;
+after import, missing or extra objects also prevent successful recovery.
+Do not automatically drop objects whose provenance is unknown. This does
+not verify object definitions, privilege visibility or all business data.
+The account must have complete schema visibility and all writers must be
+fenced. Older durable snapshots lacking an inventory require manual recovery.
+
+Durable storage snapshots record ordinary Linux permission/ownership
+metadata and empty directories. SQL artifacts remain private, and recovery
+requires an operator-owned private snapshot. Excluded V1 storage paths
+remain excluded. Special mode bits, ACLs and extended attributes are not
+supported as deployment metadata; do not assume full metadata parity.
+The private restore tree is not a live replacement of customer storage.
+
+Archive verification and extraction now propagate cancellation through
+compressed and decoded readers. Repeated verification of a nested archive
+within extraction and redundant private-copy creation in signature inspection
+were removed. Compensation stops after the first failed restore or source
+version check and must not reopen traffic. Host process termination remains
+insufficient evidence that a remote database command has stopped.
+
+The original V1 ZIP (commit f9200cfb311f76b30a6cd804595daea63250e34d)
+contains organization-specific export/restore predicates and shared-user
+relations in api/handler.go. Their schema, ownership, tenant boundaries and
+transaction semantics require product validation; do not deploy the legacy
+interpolated SQL. The organization API, integrated vendor release flow,
+production adapter inventory, toolbox self-replacement, and real reboot/
+persistence fault tests remain release blockers. No customer deployment is
+authorized by this revision.
