@@ -40,18 +40,24 @@ func readVerifiedBundleIdentityWithPolicy(bundlePath string, protected map[strin
 // CaptureBundleSnapshot gives the caller a private, bounded artifact copy.
 // The caller owns its lifetime and must verify it before any execution.
 func CaptureBundleSnapshot(bundlePath string) (string, func(), error) {
-	return CaptureBundleSnapshotIn("", bundlePath)
+	return CaptureBundleSnapshotInContext(context.Background(), "", bundlePath)
 }
 
 // CaptureBundleSnapshotIn places the private snapshot under an operator-owned directory.
 func CaptureBundleSnapshotIn(parent, bundlePath string) (string, func(), error) {
+	return CaptureBundleSnapshotInContext(context.Background(),parent,bundlePath)
+}
+
+func CaptureBundleSnapshotInContext(ctx context.Context,parent,bundlePath string)(string,func(),error) {
+	if ctx==nil { return "",nil,fmt.Errorf("context required") }
+	if err:=ctx.Err();err!=nil { return "",nil,err }
 	workdir, err := os.MkdirTemp(parent, "toolbox-bundle-inspection-*")
 	if err != nil {
 		return "", nil, err
 	}
 	cleanup := func() { _ = os.RemoveAll(workdir) }
 	snapshot := filepath.Join(workdir, "verified-bundle.tar.gz")
-	if err := copyBundleForInspection(bundlePath, snapshot); err != nil {
+	if err := copyBundleForInspectionContext(ctx,bundlePath, snapshot); err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("capture bundle for inspection: %w", err)
 	}
@@ -111,7 +117,16 @@ func CheckVerifiedBundleTargetIdentity(bundlePath string, host runtimeconfig.Hos
 }
 
 func CheckVerifiedBundleTargetIdentityWithPolicy(bundlePath string, host runtimeconfig.Host, protected map[string][]string) (BundleManifest, string, error) {
-	bundle, digest, err := readVerifiedBundleIdentityWithPolicy(bundlePath, protected)
+	snapshot,cleanup,err:=CaptureBundleSnapshot(bundlePath)
+	if err!=nil { return BundleManifest{},"",err }
+	defer cleanup()
+	return CheckPrivateBundleSnapshotTarget(snapshot,host,protected)
+}
+
+// CheckPrivateBundleSnapshotTarget avoids copying an already isolated snapshot.
+// The caller must own the snapshot and prevent concurrent modification.
+func CheckPrivateBundleSnapshotTarget(snapshot string,host runtimeconfig.Host,protected map[string][]string)(BundleManifest,string,error) {
+	bundle,digest,err:=readBundleIdentityWithPolicy(snapshot,protected)
 	if err != nil {
 		return BundleManifest{}, "", err
 	}
@@ -127,6 +142,11 @@ func CheckVerifiedBundleTargetIdentityWithPolicy(bundlePath string, host runtime
 // copyBundleForInspection bounds memory and refuses links/special entries.
 // It copies into a private destination and checks that source size stayed fixed.
 func copyBundleForInspection(sourcePath, destinationPath string) error {
+	return copyBundleForInspectionContext(context.Background(),sourcePath,destinationPath)
+}
+
+func copyBundleForInspectionContext(ctx context.Context,sourcePath,destinationPath string)error {
+	if err:=ctx.Err();err!=nil { return err }
 	info, err := os.Lstat(sourcePath)
 	if err != nil {
 		return err
@@ -147,13 +167,15 @@ func copyBundleForInspection(sourcePath, destinationPath string) error {
 	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() != info.Size() || opened.Size() > maxBundleInputBytes {
 		return fmt.Errorf("bundle changed during open")
 	}
+	if err:=runtimeconfig.CheckCopySpace(filepath.Dir(destinationPath),uint64(opened.Size()));err!=nil { return err }
 	output, err := os.OpenFile(destinationPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.CopyN(output, source, opened.Size())
+	reader:=contextBundleReader{ctx:ctx,reader:source}
+	_, copyErr := io.CopyN(output, reader, opened.Size())
 	var extra [1]byte
-	n, extraErr := source.Read(extra[:])
+	n, extraErr := reader.Read(extra[:])
 	after, statErr := source.Stat()
 	syncErr := output.Sync()
 	closeErr := output.Close()

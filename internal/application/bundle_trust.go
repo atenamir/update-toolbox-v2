@@ -35,7 +35,7 @@ func (s Service) PreflightWithConfig(ctx context.Context, cfg runtimeconfig.Conf
 	if cfg.BundlePublicKey == "" && !cfg.RequireBundleSignature {
 		return s.preflight(ctx, request, cfg.ProtectedPaths)
 	}
-	snapshot, cleanup, err := patch.CaptureBundleSnapshot(request.BundlePath)
+	snapshot, cleanup, err := patch.CaptureBundleSnapshotInContext(ctx,"",request.BundlePath)
 	if err != nil {
 		return zero, err
 	}
@@ -45,7 +45,7 @@ func (s Service) PreflightWithConfig(ctx context.Context, cfg runtimeconfig.Conf
 		return zero, err
 	}
 	request.BundlePath = snapshot
-	result, err := s.preflight(ctx, request, cfg.ProtectedPaths)
+	result, err := s.preflightSnapshot(ctx, request, cfg.ProtectedPaths)
 	if err != nil {
 		return zero, err
 	}

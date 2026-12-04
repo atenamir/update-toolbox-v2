@@ -49,7 +49,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	snapshot, _, err := patch.CaptureBundleSnapshotIn(dir, bundlePath)
+	snapshot, _, err := patch.CaptureBundleSnapshotInContext(ctx,dir,bundlePath)
 	if err != nil {
 		return zero, err
 	}
@@ -75,7 +75,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		}
 		request.VersionFiles[part.Name] = cfg.VersionFiles[part.Name]
 	}
-	preflight, err := s.preflight(ctx, request, cfg.ProtectedPaths)
+	preflight, err := s.preflightSnapshot(ctx, request, cfg.ProtectedPaths)
 	if err != nil {
 		return zero, err
 	}
@@ -241,7 +241,7 @@ func (r *stagingRunner) BindOperation(id string) error {
 
 func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
 	if step.Action == orchestrator.ActionPreflight {
-		current, err := r.service.preflight(ctx, r.request, r.protectedPaths)
+		current, err := r.service.preflightSnapshot(ctx, r.request, r.protectedPaths)
 		if err != nil {
 			return err
 		}

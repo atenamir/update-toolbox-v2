@@ -47,6 +47,17 @@ func (s Service) Preflight(ctx context.Context, request PreflightRequest) (Prefl
 
 func (s Service) preflight(ctx context.Context, request PreflightRequest, protected map[string][]string) (PreflightResult, error) {
 	var empty PreflightResult
+	if ctx==nil { return empty,fmt.Errorf("context is required") }
+	if strings.TrimSpace(request.BundlePath)=="" { return empty,fmt.Errorf("bundle path is required") }
+	snapshot,cleanup,err:=patch.CaptureBundleSnapshotInContext(ctx,"",request.BundlePath)
+	if err!=nil { return empty,err }
+	defer cleanup()
+	request.BundlePath=snapshot
+	return s.preflightSnapshot(ctx,request,protected)
+}
+
+func (s Service) preflightSnapshot(ctx context.Context,request PreflightRequest,protected map[string][]string)(PreflightResult,error) {
+	var empty PreflightResult
 	if ctx == nil {
 		return empty, fmt.Errorf("context is required")
 	}
@@ -62,7 +73,7 @@ func (s Service) preflight(ctx context.Context, request PreflightRequest, protec
 	}
 	host := detect()
 	// Fail closed on old packages without an explicit Linux OS target.
-	bundle, digest, err := patch.CheckVerifiedBundleTargetIdentityWithPolicy(request.BundlePath, host, protected)
+	bundle, digest, err := patch.CheckPrivateBundleSnapshotTarget(request.BundlePath, host, protected)
 	if err != nil {
 		return empty, fmt.Errorf("verify bundle and target: %w", err)
 	}
