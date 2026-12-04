@@ -1,0 +1,32 @@
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: fixture-root-only
+      MARIADB_DATABASE: fixture_laravel
+      MARIADB_USER: fixture_laravel
+      MARIADB_PASSWORD: fixture-user-only
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  php:
+    build: .
+    image: ${LARAVEL_FIXTURE_IMAGE:?disposable image name required}
+    working_dir: /fixture/app
+    volumes:
+      - ${LARAVEL_FIXTURE_ROOT:?disposable fixture root required}:/fixture
+    environment:
+      APP_ENV: testing
+      APP_DEBUG: "false"
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: fixture_laravel
+      DB_USERNAME: fixture_laravel
+      DB_PASSWORD: fixture-user-only
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: database
+    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
