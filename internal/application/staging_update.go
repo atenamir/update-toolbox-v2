@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+	"github.com/atenamir/update-toolbox-v2/internal/updatelog"
 
 	"github.com/atenamir/update-toolbox-v2/internal/engine"
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
@@ -26,7 +28,7 @@ type StagingUpdateResult struct {
 // RunStagingUpdate runs all changed components through trusted JSON adapters.
 // It is deliberately opt-in and staging-only until real deployment adapters,
 // crash reconciliation and database/filesystem rollback are acceptance-tested.
-func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config, bundlePath string) (StagingUpdateResult, error) {
+func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config, bundlePath string) (out StagingUpdateResult, resultErr error) {
 	var zero StagingUpdateResult
 	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution {
 		return zero, errors.New("staging execution requires Linux and explicit operator opt-in")
@@ -44,6 +46,24 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return zero, err
 	}
+	log,err:=openUpdateLog(cfg,s.Log)
+	if err!=nil{return zero,err}
+	started:=time.Now()
+	phase:="Update initialization"
+	log.event("INFO","================ Update Toolbox V2 ================")
+	log.event("INFO","Update requested")
+	log.event("INFO",updatelog.Bar(0))
+	defer func(){
+		if out.OperationID!=""{log.id=out.OperationID}
+		elapsed:=time.Since(started).Round(time.Millisecond)
+		if resultErr!=nil{
+			log.event("ERROR",safeUpdateReason(resultErr,phase))
+			log.event("ERROR",fmt.Sprintf("Update process failed (%s)",elapsed))
+		}else{
+			log.event("INFO",updatelog.Bar(100))
+			log.event("SUCCESS",fmt.Sprintf("Update process succeeded (%s)",elapsed))
+		}
+	}()
 	dir, err := os.MkdirTemp(cfg.StateDir, "update-")
 	if err != nil {
 		return zero, err
@@ -54,19 +74,27 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			_ = os.RemoveAll(dir)
 		}
 	}()
+	phase="Patch capture"
+	log.event("INFO","Capturing patch ...")
 	snapshot, _, err := patch.CaptureBundleSnapshotInContext(ctx, dir, bundlePath)
 	if err != nil {
 		return zero, err
 	}
+	phase="Patch authentication"
+	log.event("INFO","Verifying patch authenticity ...")
 	snapshot, digest, err := authenticateCapturedBundle(ctx, cfg, bundlePath, snapshot)
 	if err != nil {
 		return zero, err
 	}
+	phase="Patch extraction"
+	log.event("INFO","Patch extracting ...")
 	artifactDir := filepath.Join(dir, "artifact")
 	manifest, err := patch.ExtractVerifiedMultiComponentPackageContext(ctx, snapshot, artifactDir, cfg.ProtectedPaths)
 	if err != nil {
 		return zero, err
 	}
+	log.event("INFO","Patch extracted")
+	phase="Preflight"
 	request := PreflightRequest{BundlePath: snapshot, VersionFiles: map[string]string{}}
 	for _, part := range manifest.Components {
 		if cfg.RequireBundleSignature {
@@ -87,6 +115,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if preflight.ArtifactSHA256 != digest {
 		return zero, errors.New("authenticated snapshot identity changed")
 	}
+	log.event("INFO",fmt.Sprintf("Version: %s -> %s",manifest.FromVersion,manifest.ToVersion))
+	log.event("INFO","Preflight passed")
+	phase="Update plan validation"
 	changed := make(map[string]patch.BundleComponent, len(manifest.Components))
 	for _, part := range manifest.Components {
 		changed[part.Name] = part
@@ -108,7 +139,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		return zero, errors.New("public health checks must cover all affected components")
 	}
 	runner := &stagingRunner{
-		service: s, request: request, digest: preflight.ArtifactSHA256,
+		service: s, log: log, request: request, digest: preflight.ArtifactSHA256,
 		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},
 		workspace: dir, protectedPaths: cfg.ProtectedPaths,
 		archives: map[string]componentArchiveIdentity{}, versionFiles: map[string]string{},
@@ -240,6 +271,8 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			add(component, orchestrator.ActionVerify, component+".public-health-check")
 		}
 	}
+	phase="Update execution"
+	log.event("INFO","Update started ...")
 	result, err := engine.ExecuteVerifiedPlan(ctx, journal, plan, runner)
 	retain = result.OperationID != ""
 	if !retain {
@@ -254,6 +287,7 @@ type componentArchiveIdentity struct {
 }
 
 type stagingRunner struct {
+	log *updateLog
 	service                    Service
 	request                    PreflightRequest
 	versionFiles               map[string]string
@@ -274,6 +308,7 @@ type stagingRunner struct {
 }
 
 func (r *stagingRunner) ObserveProgress(result engine.Result) {
+	r.log.progress(result)
 	if r.service.Progress != nil {
 		r.service.Progress(result)
 	}
@@ -379,7 +414,21 @@ func (r *stagingRunner) checkVersion(ctx context.Context, component, target stri
 	return nil
 }
 
-func (r *stagingRunner) run(ctx context.Context, name string) error {
+func (r *stagingRunner) run(ctx context.Context, name string) (resultErr error) {
+	started:=time.Now()
+	defer func(){
+		elapsed:=time.Since(started).Round(time.Millisecond)
+		if resultErr!=nil{
+			r.log.event("ERROR",fmt.Sprintf("%s — %s (%s)",stageLabel(name),safeUpdateReason(resultErr,"Stage"),elapsed))
+		}else{
+			r.log.event("INFO",fmt.Sprintf("%s completed (%s)",stageLabel(name),elapsed))
+		}
+	}()
+	if r.log!=nil{
+		ctx=workflow.WithCommandObserver(ctx,func(report workflow.CommandReport){
+			r.log.event("INFO",fmt.Sprintf("Command %s: exit=%d, stdout=%d bytes, stderr=%d bytes, %s (%s)",report.Name,report.ExitCode,report.StdoutBytes,report.StderrBytes,report.Diagnostic,report.Duration.Round(time.Millisecond)))
+		})
+	}
 	plan, ok := r.commands[name]
 	if !ok {
 		return fmt.Errorf("unconfigured stage %q", name)
@@ -389,7 +438,16 @@ func (r *stagingRunner) run(ctx context.Context, name string) error {
 
 // Recovery is compensating execution, not a new update or a downgrade request.
 // The failed operation remains blocked for operator reconciliation.
-func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
+func (r *stagingRunner) RecoverFailure(ctx context.Context) (resultErr error) {
+	r.log.event("WARN","Recovery / rollback evaluation started")
+	started:=time.Now()
+	defer func(){
+		if resultErr!=nil{
+			r.log.event("ERROR","Recovery incomplete or blocked; manual reconciliation required")
+		}else{
+			r.log.event("INFO",fmt.Sprintf("Recovery completed (%s); original update remains failed",time.Since(started).Round(time.Millisecond)))
+		}
+	}()
 	if r.externalExecutionUncertain {
 		return errors.Join(errors.New("external termination unverified; offline operator recovery required"), writeRecoveryFile(r.workspace, "recovery-status.txt", []byte("external termination unverified; offline operator recovery required\n")))
 	}

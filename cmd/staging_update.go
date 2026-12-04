@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
-
-	"github.com/atenamir/update-toolbox-v2/internal/engine"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -29,19 +26,10 @@ func newStagingUpdateCmd() *cobra.Command {
 				return err
 			}
 			service := application.Service{}
-			render := func(result engine.Result) {
-				p := result.State.Progress()
-				filled := p.Percent * 30 / 100
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "[%s%s] %3d%% %s %s\n", strings.Repeat("#", filled), strings.Repeat("-", 30-filled), p.Percent, p.Status, p.CurrentStage)
-			}
 			if showProgress {
-				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "[------------------------------]   0% preflight")
-				service.Progress = render
+				service.Log=func(line string){_,_=fmt.Fprintln(cmd.ErrOrStderr(),line)}
 			}
 			result, err := service.RunStagingUpdate(cmd.Context(), cfg, args[0])
-			if showProgress && err == nil {
-				render(result.Result)
-			}
 			if result.OperationID != "" {
 				return errors.Join(err, json.NewEncoder(cmd.OutOrStdout()).Encode(result))
 			}

@@ -18,6 +18,9 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
+	LogFile string `json:"log_file,omitempty"`
+	LogMaxSizeMB int `json:"log_max_size_mb,omitempty"`
+	LogMaxBackups int `json:"log_max_backups,omitempty"`
 	Organization               *OrganizationConfig `json:"organization,omitempty"`
 	StagingNativeServiceBackup bool                `json:"staging_native_service_backup,omitempty"`
 	StagingExecution           bool                `json:"staging_execution,omitempty"`
@@ -70,7 +73,7 @@ func Default() Config {
 	}
 	return Config{
 		Target:    Target{OS: runtime.GOOS, Arch: runtime.GOARCH},
-		BackupDir: backup, MaxParallel: 2, Commands: map[string]Command{}, Workflows: map[string][]string{},
+		BackupDir: backup, MaxParallel: 2, LogMaxSizeMB:100, LogMaxBackups:5, Commands: map[string]Command{}, Workflows: map[string][]string{},
 	}
 }
 
@@ -119,6 +122,7 @@ func Load(path string) (Config, error) {
 		{"TOOLBOX_DURABLE_BACKUP_DIR", &c.DurableBackupDir},
 		{"TOOLBOX_BUNDLE_PUBLIC_KEY", &c.BundlePublicKey},
 		{"TOOLBOX_STATE_DIR", &c.StateDir},
+		{"TOOLBOX_LOG_FILE", &c.LogFile},
 		{"TOOLBOX_BUNDLE_ROOT", &c.BundleRoot},
 	} {
 		if value, ok := os.LookupEnv(item.name); ok {
@@ -131,6 +135,16 @@ func Load(path string) (Config, error) {
 			return Config{}, fmt.Errorf("TOOLBOX_MAX_PARALLEL: %w", err)
 		}
 		c.MaxParallel = n
+	}
+	for _, item := range []struct{name string; dest *int}{
+		{"TOOLBOX_LOG_MAX_SIZE_MB",&c.LogMaxSizeMB},
+		{"TOOLBOX_LOG_MAX_BACKUPS",&c.LogMaxBackups},
+	} {
+		if raw, ok := os.LookupEnv(item.name); ok {
+			n,err:=strconv.Atoi(raw)
+			if err!=nil || n<1 {return Config{},fmt.Errorf("%s must be a positive integer",item.name)}
+			*item.dest=n
+		}
 	}
 	if err := applyCommandEnvironment(&c); err != nil {
 		return Config{}, err
@@ -149,6 +163,12 @@ func Load(path string) (Config, error) {
 }
 
 func (c Config) Validate() error {
+	if c.LogMaxSizeMB<0 || c.LogMaxSizeMB>1024 || c.LogMaxBackups<0 || c.LogMaxBackups>30 {
+		return fmt.Errorf("invalid update log rotation limits")
+	}
+	if c.LogFile!="" && (c.Target.OS!="linux" || !path.IsAbs(c.LogFile) || path.Clean(c.LogFile)!=c.LogFile || strings.ContainsAny(c.LogFile,"\\\x00\r\n") || c.LogFile=="/") {
+		return fmt.Errorf("log_file must be a clean absolute Linux file path")
+	}
 	if c.StagingNativeServiceBackup && (!c.StagingExecution || c.DurableBackupDir == "" || c.Target.OS != "linux") {
 		return fmt.Errorf("native service backup requires explicit Linux staging mode and durable_backup_dir")
 	}
