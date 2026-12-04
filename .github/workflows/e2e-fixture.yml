@@ -19,6 +19,10 @@ jobs:
         env:
           TOOLBOX_DB_INTEGRATION: "1"
         run: go test -count=1 -v ./internal/dbbackup -run TestMariaDBDumpRestoreIntegration
+      - name: Real coordinated service snapshot and restore
+        env:
+          TOOLBOX_DB_INTEGRATION: "1"
+        run: go test -count=1 -v ./internal/servicebackup -run TestDockerOperationSnapshotRestoreIntegration
       - name: Validate fixture
         run: docker compose -f tests/e2e/compose.yaml config --quiet
       - name: Database failure and recovery fixture

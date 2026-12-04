@@ -1,0 +1,66 @@
+package servicebackup
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+)
+
+func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
+	if os.Getenv("TOOLBOX_DB_INTEGRATION")!="1" || runtime.GOOS!="linux" { t.Skip("isolated Docker fixture opt-in") }
+	ctx,cancel:=context.WithTimeout(context.Background(),4*time.Minute)
+	defer cancel()
+	root:=t.TempDir()
+	project:=fmt.Sprintf("toolboxsvc%d",time.Now().UnixNano())
+	compose:=filepath.Join(root,"compose.yaml")
+	if err:=os.WriteFile(compose,[]byte("name: "+project+"\nservices:\n  db:\n    image: mariadb:11.4\n    environment:\n      MARIADB_ROOT_PASSWORD: disposable-root\n      MARIADB_DATABASE: lab_service\n      MARIADB_USER: toolbox\n      MARIADB_PASSWORD: disposable-user\n    healthcheck:\n      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']\n      interval: 2s\n      timeout: 5s\n      retries: 45\n"),0600);err!=nil { t.Fatal(err) }
+	dc:=func(ctx context.Context,args ...string)(string,error) {
+		cmd:=exec.CommandContext(ctx,"docker",append([]string{"compose","-f",compose},args...)...)
+		cmd.Env=append(os.Environ(),"MYSQL_PWD=disposable-user")
+		out,err:=cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)),err
+	}
+	t.Cleanup(func(){c,stop:=context.WithTimeout(context.Background(),30*time.Second);defer stop();_,_=dc(c,"down","--volumes","--remove-orphans")})
+	if out,err:=dc(ctx,"up","-d","--wait","--wait-timeout","120");err!=nil { t.Fatalf("%v %s",err,out) }
+	sql:=func(query string)string {
+		t.Helper()
+		out,err:=dc(ctx,"exec","-T","-e","MYSQL_PWD","db","mariadb","-utoolbox","-N","lab_service","-e",query)
+		if err!=nil { t.Fatalf("%v %s",err,out) }
+		return out
+	}
+	sql("CREATE TABLE records(id INT PRIMARY KEY); INSERT INTO records VALUES (1),(2);")
+	storage:=filepath.Join(root,"storage")
+	if err:=os.Mkdir(storage,0700);err!=nil { t.Fatal(err) }
+	if err:=os.WriteFile(filepath.Join(storage,"record.txt"),[]byte("source"),0600);err!=nil { t.Fatal(err) }
+	durable,err:=os.MkdirTemp(".",".durable-integration-")
+	if err!=nil { t.Fatal(err) }
+	defer os.RemoveAll(durable)
+	durable,err=filepath.Abs(durable)
+	if err!=nil { t.Fatal(err) }
+	cfg:=runtimeconfig.Default()
+	cfg.DurableBackupDir=durable
+	cfg.Services=map[string]runtimeconfig.ServiceInventory{"baadbaan":{StorageApp:storage,ComposeFile:compose,DatabaseService:"db",DatabaseHost:"db",DatabasePort:"3306",DatabaseName:"lab_service",DatabaseUser:"toolbox",PasswordEnv:"TOOLBOX_FIXTURE_DB_PASSWORD"}}
+	t.Setenv("TOOLBOX_FIXTURE_DB_PASSWORD","disposable-user")
+	dir,err:=CreateFromHostDockerDurable(ctx,cfg,"baadbaan","operation-fixture","1.0.0")
+	if err!=nil { t.Fatal(err) }
+	sql("ALTER TABLE records ADD COLUMN migrated INT; DELETE FROM records WHERE id=2;")
+	if err:=os.WriteFile(filepath.Join(storage,"record.txt"),[]byte("changed"),0600);err!=nil { t.Fatal(err) }
+	if err:=RestoreDatabaseFromOperation(ctx,cfg,"baadbaan","wrong-operation","1.0.0");err==nil { t.Fatal("wrong operation restored") }
+	if err:=RestoreDatabaseFromOperation(ctx,cfg,"baadbaan","operation-fixture","1.0.0");err!=nil { t.Fatal(err) }
+	if sql("SELECT COUNT(*) FROM records;")!="2" { t.Fatal("database rows not restored") }
+	if sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='records' AND column_name='migrated';")!="0" { t.Fatal("database schema not restored") }
+	recovered,err:=RestoreStorageToCopy(ctx,dir)
+	if err!=nil { t.Fatal(err) }
+	defer os.RemoveAll(filepath.Dir(filepath.Dir(recovered)))
+	data,err:=os.ReadFile(filepath.Join(recovered,"record.txt"))
+	if err!=nil || string(data)!="source" { t.Fatalf("storage restore: %q %v",data,err) }
+	t.Log("PASS durable operation snapshot -> real MariaDB restore + private storage restore")
+}

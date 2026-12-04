@@ -23,6 +23,7 @@ type Config struct {
 	RequireBundleSignature bool   `json:"require_bundle_signature,omitempty"`
 
 	Target         Target                      `json:"target"`
+	DurableBackupDir string `json:"durable_backup_dir,omitempty"`
 	BackupDir      string                      `json:"backup_dir"`
 	StateDir       string                      `json:"state_dir,omitempty"`
 	BundleRoot     string                      `json:"bundle_root,omitempty"`
@@ -228,7 +229,16 @@ func (c Config) Validate() error {
 			return fmt.Errorf("version file for %q must be an absolute POSIX path", component)
 		}
 	}
-	// All Linux customer backups must stay under /tmp.
+	// Legacy temporary backups remain /tmp. Operation-bound recovery data
+	// has a separate trusted persistent directory.
+	if c.DurableBackupDir!="" {
+		p:=path.Clean(c.DurableBackupDir)
+		if c.Target.OS!="linux" || !path.IsAbs(p) || p=="/" || strings.Contains(p,"\\") { return fmt.Errorf("durable_backup_dir must be a dedicated Linux absolute path") }
+		for _,v:=range []string{"/tmp","/var/tmp","/run","/dev/shm"} {
+			if p==v || strings.HasPrefix(p,v+"/") { return fmt.Errorf("durable_backup_dir must not be volatile") }
+		}
+	}
+	// All Linux legacy temporary backups must stay under /tmp.
 	if c.Target.OS == "linux" && path.Clean(c.BackupDir) != "/tmp" {
 		return fmt.Errorf("Linux backup_dir must be /tmp")
 	}
