@@ -71,17 +71,19 @@ func readBundleIdentity(snapshot string) (BundleManifest, string, error) {
 }
 
 func readBundleIdentityWithPolicy(snapshot string, protected map[string][]string) (BundleManifest, string, error) {
-	return readBundleIdentityContext(context.Background(),snapshot,protected)
+	return readBundleIdentityContext(context.Background(), snapshot, protected)
 }
 
-func readBundleIdentityContext(ctx context.Context,snapshot string,protected map[string][]string)(BundleManifest,string,error) {
-	if err := VerifyMultiComponentPackageContext(ctx,snapshot, protected); err != nil {
+func readBundleIdentityContext(ctx context.Context, snapshot string, protected map[string][]string) (BundleManifest, string, error) {
+	if err := VerifyMultiComponentPackageContext(ctx, snapshot, protected); err != nil {
 		return BundleManifest{}, "", fmt.Errorf("verify bundle snapshot: %w", err)
 	}
-	stream,err:=openBoundedArchiveContext(ctx,snapshot,maxBundleContentSize+maxTarOverheadBytes)
-	if err!=nil { return BundleManifest{},"",err }
+	stream, err := openBoundedArchiveContext(ctx, snapshot, maxBundleContentSize+maxTarOverheadBytes)
+	if err != nil {
+		return BundleManifest{}, "", err
+	}
 	defer stream.Close()
-	tr:=stream.tar
+	tr := stream.tar
 	if _, err := readBundleMetadata(tr, "package.json"); err != nil {
 		return BundleManifest{}, "", err
 	}
@@ -93,9 +95,11 @@ func readBundleIdentityContext(ctx context.Context,snapshot string,protected map
 	if err := json.Unmarshal(data, &bundle); err != nil {
 		return BundleManifest{}, "", err
 	}
-	digest,err:=HashBundleSnapshot(ctx,snapshot)
-	if err!=nil { return BundleManifest{},"",err }
-	return bundle,digest,nil
+	digest, err := HashBundleSnapshot(ctx, snapshot)
+	if err != nil {
+		return BundleManifest{}, "", err
+	}
+	return bundle, digest, nil
 }
 
 // CheckVerifiedBundleTarget checks an explicitly declared customer target;
@@ -122,11 +126,11 @@ func CheckVerifiedBundleTargetIdentityWithPolicy(bundlePath string, host runtime
 // CheckPrivateBundleSnapshotTarget avoids copying an already isolated snapshot.
 // The caller must own the snapshot and prevent concurrent modification.
 func CheckPrivateBundleSnapshotTarget(snapshot string, host runtimeconfig.Host, protected map[string][]string) (BundleManifest, string, error) {
-	return CheckPrivateBundleSnapshotTargetContext(context.Background(),snapshot,host,protected)
+	return CheckPrivateBundleSnapshotTargetContext(context.Background(), snapshot, host, protected)
 }
 
-func CheckPrivateBundleSnapshotTargetContext(ctx context.Context,snapshot string,host runtimeconfig.Host,protected map[string][]string)(BundleManifest,string,error) {
-	bundle, digest, err := readBundleIdentityContext(ctx,snapshot, protected)
+func CheckPrivateBundleSnapshotTargetContext(ctx context.Context, snapshot string, host runtimeconfig.Host, protected map[string][]string) (BundleManifest, string, error) {
+	bundle, digest, err := readBundleIdentityContext(ctx, snapshot, protected)
 	if err != nil {
 		return BundleManifest{}, "", err
 	}
@@ -249,6 +253,6 @@ func (r contextBundleReader) Read(data []byte) (int, error) {
 
 // ReadPrivateBundleSnapshotIdentityContext inspects an already isolated snapshot
 // without making another potentially large private copy.
-func ReadPrivateBundleSnapshotIdentityContext(ctx context.Context,snapshot string)(BundleManifest,string,error) {
-	return readBundleIdentityContext(ctx,snapshot,nil)
+func ReadPrivateBundleSnapshotIdentityContext(ctx context.Context, snapshot string) (BundleManifest, string, error) {
+	return readBundleIdentityContext(ctx, snapshot, nil)
 }

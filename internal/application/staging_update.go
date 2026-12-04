@@ -58,14 +58,14 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		return zero, err
 	}
 	artifactDir := filepath.Join(dir, "artifact")
-	manifest, err := patch.ExtractVerifiedMultiComponentPackageContext(ctx,snapshot, artifactDir, cfg.ProtectedPaths)
+	manifest, err := patch.ExtractVerifiedMultiComponentPackageContext(ctx, snapshot, artifactDir, cfg.ProtectedPaths)
 	if err != nil {
 		return zero, err
 	}
 	request := PreflightRequest{BundlePath: snapshot, VersionFiles: map[string]string{}}
 	for _, part := range manifest.Components {
 		if cfg.RequireBundleSignature {
-			inner, err := patch.ReadVerifiedPatchManifestContext(ctx,filepath.Join(artifactDir, filepath.FromSlash(part.Archive)))
+			inner, err := patch.ReadVerifiedPatchManifestContext(ctx, filepath.Join(artifactDir, filepath.FromSlash(part.Archive)))
 			if err != nil {
 				return zero, err
 			}

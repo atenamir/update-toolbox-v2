@@ -394,7 +394,7 @@ func ExtractVendorArtifact(ctx context.Context, artifactDir, sourceLock, publicK
 	if !ed25519.Verify(ed25519.PublicKey(key), message, sig) {
 		return "", errors.New("vendor signature verification failed")
 	}
-	stream, err := openBoundedArchiveContext(ctx,snapshot, maxArchiveSize+maxTarOverheadBytes+maxVendorMetadata)
+	stream, err := openBoundedArchiveContext(ctx, snapshot, maxArchiveSize+maxTarOverheadBytes+maxVendorMetadata)
 	if err != nil {
 		return "", err
 	}

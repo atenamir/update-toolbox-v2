@@ -29,13 +29,17 @@ func ExtractVerifiedMultiComponentPackage(
 }
 
 func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir string, protected map[string][]string) (BundleManifest, error) {
-	return ExtractVerifiedMultiComponentPackageContext(context.Background(),bundlePath,destinationDir,protected)
+	return ExtractVerifiedMultiComponentPackageContext(context.Background(), bundlePath, destinationDir, protected)
 }
 
-func ExtractVerifiedMultiComponentPackageContext(ctx context.Context,bundlePath,destinationDir string,protected map[string][]string)(BundleManifest,error) {
+func ExtractVerifiedMultiComponentPackageContext(ctx context.Context, bundlePath, destinationDir string, protected map[string][]string) (BundleManifest, error) {
 	var empty BundleManifest
-	if ctx==nil { return empty,errors.New("context required") }
-	if err:=ctx.Err();err!=nil { return empty,err }
+	if ctx == nil {
+		return empty, errors.New("context required")
+	}
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
 
 	if strings.TrimSpace(bundlePath) == "" ||
 		strings.TrimSpace(destinationDir) == "" {
@@ -68,7 +72,7 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context,bundlePath,
 
 	defer os.RemoveAll(stage)
 
-	stream, err := openBoundedArchiveContext(ctx,bundlePath, maxBundleContentSize+maxTarOverheadBytes)
+	stream, err := openBoundedArchiveContext(ctx, bundlePath, maxBundleContentSize+maxTarOverheadBytes)
 	if err != nil {
 		return empty, err
 	}
@@ -252,7 +256,7 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context,bundlePath,
 		}
 
 		//================== Verify the nested archive, not only its outer hash =======================
-		inner, err := ReadVerifiedPatchManifestContext(ctx,archivePath)
+		inner, err := ReadVerifiedPatchManifestContext(ctx, archivePath)
 		if err != nil {
 			return empty, fmt.Errorf(
 				"read component manifest %q: %w",
@@ -296,7 +300,9 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context,bundlePath,
 		return empty, err
 	}
 
-	if err:=ctx.Err();err!=nil { return empty,err }
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
 	if err := os.Rename(stage, destinationDir); err != nil {
 		return empty, fmt.Errorf(
 			"publish extracted package: %w",

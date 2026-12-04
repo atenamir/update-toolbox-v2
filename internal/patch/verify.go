@@ -37,11 +37,11 @@ func ReadVerifiedPatchManifest(
 	archivePath string,
 ) (PatchManifest, error) {
 
-	return ReadVerifiedPatchManifestContext(context.Background(),archivePath)
+	return ReadVerifiedPatchManifestContext(context.Background(), archivePath)
 }
 
-func ReadVerifiedPatchManifestContext(ctx context.Context,archivePath string)(PatchManifest,error) {
-	stream, err := openBoundedArchiveContext(ctx,archivePath, maxArchiveSize+maxTarOverheadBytes)
+func ReadVerifiedPatchManifestContext(ctx context.Context, archivePath string) (PatchManifest, error) {
+	stream, err := openBoundedArchiveContext(ctx, archivePath, maxArchiveSize+maxTarOverheadBytes)
 	if err != nil {
 		return PatchManifest{}, err
 	}
@@ -204,7 +204,9 @@ func ReadVerifiedPatchManifestContext(ctx context.Context,archivePath string)(Pa
 	seenPaths := make(map[string]bool, len(manifest.Files))
 
 	for _, changed := range manifest.Files {
-		if err:=ctx.Err();err!=nil { return PatchManifest{},err }
+		if err := ctx.Err(); err != nil {
+			return PatchManifest{}, err
+		}
 		seenPaths[changed.Path] = true
 
 		switch changed.Status {
