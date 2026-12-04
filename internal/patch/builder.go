@@ -20,7 +20,7 @@ type PatchFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
 	SHA256 string `json:"sha256,omitempty"`
-	Mode uint32 `json:"mode,omitempty"`
+	Mode   uint32 `json:"mode,omitempty"`
 }
 
 // BuildPatchManifest creates a list of changed files.
