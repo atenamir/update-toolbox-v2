@@ -15,6 +15,7 @@ type updateTable struct {
 	w       io.Writer
 	color   bool
 	started bool
+	showID bool
 }
 
 const (
@@ -73,7 +74,9 @@ func (t *updateTable) WriteLine(line string) {
 	}
 	// The journal operation ID is already recorded as an event. Keep the
 	// table compact; the complete ID remains on every persistent log line.
-	_ = id
+	if t.showID {
+		message += " ["+id+"]"
+	}
 	code := ""
 	switch level {
 	case "ERROR":

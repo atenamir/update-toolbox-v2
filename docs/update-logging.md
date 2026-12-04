@@ -33,3 +33,9 @@ Authenticated API uploads rejected before execution produce a safe rejection eve
 ## Framed support view
 
 The CLI renders a streaming blue-bordered table with a centered Update Toolbox V2 title, date/time including server UTC offset, level and event columns. Long messages wrap inside the frame; no screen clearing or cursor movement is used. ERROR/SUCCESS/WARN are red/green/yellow on an interactive terminal. Redirected output is framed ASCII without ANSI. The persistent log retains one timestamped plain-text record with operation ID per event for tail -F, rotation and search. API response JSON is unchanged. The table is a CLI view, not a change to the Baadbaan web frontend.
+
+Support staff can render API-triggered updates in the identical framed table without changing the persistent file or installing a new service:
+
+    tail -n 100 -F /var/www/html/baadbaan-docker/logs/supervisor/updatetoolbox.log | update-toolbox logs
+
+Use `cat ... | update-toolbox logs` for a completed log. This is a read-only standard-input formatter; file permissions remain enforced by the operating system. Each event in this view also includes its operation/attempt ID, so concurrent requests can be distinguished. The command does not expose a network log endpoint.

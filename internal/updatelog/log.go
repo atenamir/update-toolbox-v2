@@ -55,7 +55,7 @@ func SplitLine(line string) (at, level, id, message string, ok bool) {
 	}
 	switch level {
 	case "INFO", "WARN", "ERROR", "SUCCESS":
-		return at, level, id, message, true
+		return at, level, clean(id), clean(message), true
 	}
 	return at, "", "", "", false
 }
