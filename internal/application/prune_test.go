@@ -32,7 +32,7 @@ func TestPrunePreservesCurrentAndUnresolvedWorkspaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"old", "recent", "current"} {
+	for _, name := range []string{"native", "old", "recent", "current"} {
 		id, err := orchestrator.NewOperationID()
 		if err != nil {
 			t.Fatal(err)
@@ -42,6 +42,11 @@ func TestPrunePreservesCurrentAndUnresolvedWorkspaces(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := stagingRunner{workspace: dir}
+		if name == "native" {
+			// Even when its external backup is unavailable, preserve the
+			// operation-bound inventory for an operator to reconcile.
+			r.nativeConfig = &runtimeconfig.Config{DurableBackupDir: "/var/lib/toolbox-backups"}
+		}
 		if err := r.BindOperation(id); err != nil {
 			t.Fatal(err)
 		}
@@ -63,6 +68,8 @@ func TestPrunePreservesCurrentAndUnresolvedWorkspaces(t *testing.T) {
 		past := time.Now().UTC().Add(-48 * time.Hour)
 		if name == "old" {
 			past = past.Add(-24 * time.Hour)
+		} else if name == "native" {
+			past = past.Add(-48 * time.Hour)
 		}
 		s.Steps[0].StartedAt = &past
 		s.Steps[0].FinishedAt = &past
@@ -91,7 +98,7 @@ func TestPrunePreservesCurrentAndUnresolvedWorkspaces(t *testing.T) {
 			t.Fatalf("old workspace state %v", err)
 		}
 	}
-	for _, name := range []string{"update-recent", "update-current", "update-orphan", "history", "state.json"} {
+	for _, name := range []string{"update-native", "update-recent", "update-current", "update-orphan", "history", "state.json"} {
 		if _, err := os.Stat(filepath.Join(state, name)); err != nil {
 			t.Fatal(err)
 		}

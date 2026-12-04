@@ -97,6 +97,12 @@ func PruneCompletedStaging(ctx context.Context, cfg runtimeconfig.Config, keep i
 			return nil, errors.New("ambiguous workspace binding")
 		}
 		seen[id] = true
+		// Native snapshots live outside the update workspace. The recovery
+		// plan is their only durable source-version/database binding.
+		// Do not orphan a retained backup by pruning this metadata.
+		if plan.NativeBackupDir != "" {
+			continue
+		}
 		last := history.Steps[len(history.Steps)-1].FinishedAt
 		if last == nil {
 			return nil, errors.New("archived operation has no completion time")
