@@ -91,7 +91,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 				release()
 			}
 		}()
-		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(cfg.UpdateTimeout())); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			http.Error(w, "cannot configure update deadline", http.StatusInternalServerError)
 			return
 		}
@@ -116,7 +116,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 			http.Error(w, "cannot persist platform request", http.StatusServiceUnavailable)
 			return
 		}
-		ctx, cancel := context.WithTimeout(host, 25*time.Minute)
+		ctx, cancel := context.WithTimeout(host, cfg.UpdateTimeout())
 		setCancel(cancel)
 		jobs.begin(p)
 		accepted = true
@@ -189,9 +189,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 			} else if p.Status == "queued" || p.Status == "running" {
 				// No worker in this server owns this receipt. Never imply
 				// an interrupted operation automatically resumed.
-				p.Status = "failed"
-				p.Code = "interrupted"
-				p.Message = "Update interrupted; inspect operation state."
+				p = application.ReconcilePlatformReceipt(cfg,p)
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")

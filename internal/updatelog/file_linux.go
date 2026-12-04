@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 )
 
 type File struct {
@@ -60,11 +61,13 @@ func (l *File) withLock(fn func(*os.Root, string) error) error {
 		return err
 	}
 	defer lock.Close()
+	deadline:=time.Now().Add(2*time.Second)
 	for {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
-		if !errors.Is(err, syscall.EINTR) {
-			break
-		}
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err==nil {break}
+		if !errors.Is(err,syscall.EINTR)&&!errors.Is(err,syscall.EWOULDBLOCK){break}
+		if !time.Now().Before(deadline){return errors.New("update log lock timeout")}
+		time.Sleep(20*time.Millisecond)
 	}
 	if err != nil {
 		return err

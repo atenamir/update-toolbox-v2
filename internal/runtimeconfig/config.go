@@ -14,10 +14,12 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
+	UpdateTimeoutSeconds int `json:"update_timeout_seconds,omitempty"`
 	LogFile                    string              `json:"log_file,omitempty"`
 	LogMaxSizeMB               int                 `json:"log_max_size_mb,omitempty"`
 	LogMaxBackups              int                 `json:"log_max_backups,omitempty"`
@@ -142,6 +144,7 @@ func Load(path string) (Config, error) {
 	}{
 		{"TOOLBOX_LOG_MAX_SIZE_MB", &c.LogMaxSizeMB},
 		{"TOOLBOX_LOG_MAX_BACKUPS", &c.LogMaxBackups},
+		{"TOOLBOX_UPDATE_TIMEOUT_SECONDS", &c.UpdateTimeoutSeconds},
 	} {
 		if raw, ok := os.LookupEnv(item.name); ok {
 			n, err := strconv.Atoi(raw)
@@ -167,7 +170,13 @@ func Load(path string) (Config, error) {
 	return c, nil
 }
 
+func (c Config) UpdateTimeout() time.Duration {
+	if c.UpdateTimeoutSeconds==0 {return 25*time.Minute}
+	return time.Duration(c.UpdateTimeoutSeconds)*time.Second
+}
+
 func (c Config) Validate() error {
+	if c.UpdateTimeoutSeconds<0 || c.UpdateTimeoutSeconds>86400 {return fmt.Errorf("update timeout must be at most 86400 seconds")}
 	if c.LogMaxSizeMB < 0 || c.LogMaxSizeMB > 1024 || c.LogMaxBackups < 0 || c.LogMaxBackups > 30 {
 		return fmt.Errorf("invalid update log rotation limits")
 	}

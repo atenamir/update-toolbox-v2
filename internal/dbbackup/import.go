@@ -59,6 +59,7 @@ func ImportApprovedSQL(ctx context.Context, r Request, backup Result) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
+	if err:=runtimeconfig.CheckCopySpace(dir,uint64(backup.Size));err!=nil{return err}
 	root, err := os.OpenRoot(backup.Directory)
 	if err != nil {
 		return err

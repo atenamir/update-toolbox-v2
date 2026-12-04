@@ -46,3 +46,14 @@ func TestUpdateTableFramingAndTimestamps(t *testing.T) {
 		t.Fatal("unclosed frame")
 	}
 }
+
+func TestNarrowSupportTable(t *testing.T){
+	var b bytes.Buffer
+	display:=newUpdateTable(&b);display.fit(80)
+	display.WriteLine(updatelog.Line(time.Now(),"INFO","test",strings.Repeat("long message ",12)))
+	display.Close()
+	for _,line:=range strings.Split(strings.TrimSpace(b.String()),"\n"){if utf8.RuneCountInString(line)>80{t.Fatalf("too wide: %s",line)}}
+	b.Reset();display=newUpdateTable(&b);display.fit(40)
+	display.WriteLine(updatelog.Line(time.Now(),"ERROR","test","failed"))
+	if !strings.Contains(b.String(),"[ERROR] failed"){t.Fatal("compact log missing")}
+}

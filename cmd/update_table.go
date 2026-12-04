@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/updatelog"
@@ -16,6 +17,8 @@ type updateTable struct {
 	color   bool
 	started bool
 	showID  bool
+	eventColumns int
+	compact bool
 }
 
 const (
@@ -25,7 +28,14 @@ const (
 )
 
 func newUpdateTable(w io.Writer) *updateTable {
-	t := &updateTable{w: w}
+	t := &updateTable{w: w,eventColumns:eventWidth}
+	if f,ok:=w.(*os.File);ok{
+		if info,err:=f.Stat();err==nil&&info.Mode()&os.ModeCharDevice!=0 {
+			width:=terminalColumns(f)
+			if width==0{width,_=strconv.Atoi(os.Getenv("COLUMNS"))}
+			if width>0{t.fit(width)}
+		}
+	}
 	if f, ok := w.(*os.File); ok && os.Getenv("TERM") != "dumb" {
 		if _, noColor := os.LookupEnv("NO_COLOR"); !noColor {
 			if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
@@ -43,15 +53,21 @@ func (t *updateTable) paint(s, code string) string {
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
 }
 
+func (t *updateTable) fit(width int){
+	if width<62 {t.compact=true;return}
+	t.eventColumns=min(eventWidth,width-dateWidth-levelWidth-10)
+}
 func (t *updateTable) border() {
-	_, _ = fmt.Fprintln(t.w, t.paint("+"+strings.Repeat("-", dateWidth+2)+"+"+strings.Repeat("-", levelWidth+2)+"+"+strings.Repeat("-", eventWidth+2)+"+", "34"))
+	if t.compact{return}
+	_, _ = fmt.Fprintln(t.w, t.paint("+"+strings.Repeat("-", dateWidth+2)+"+"+strings.Repeat("-", levelWidth+2)+"+"+strings.Repeat("-", t.eventColumns+2)+"+", "34"))
 }
 func (t *updateTable) begin() {
 	if t.started {
 		return
 	}
 	t.started = true
-	inner := dateWidth + levelWidth + eventWidth + 8
+	if t.compact{_,_=fmt.Fprintln(t.w,"Update Toolbox V2");return}
+	inner := dateWidth + levelWidth + t.eventColumns + 8
 	title := "Update Toolbox V2"
 	left := (inner - len(title)) / 2
 	_, _ = fmt.Fprintln(t.w, t.paint("+"+strings.Repeat("-", inner)+"+", "34"))
@@ -62,7 +78,7 @@ func (t *updateTable) begin() {
 }
 func (t *updateTable) row(at, level, message, code string) {
 	edge := t.paint("|", "34")
-	_, _ = fmt.Fprintf(t.w, "%s %-*s %s %s %s %s %s\n", edge, dateWidth, at, edge, t.paint(fmt.Sprintf("%-*s", levelWidth, level), code), edge, t.paint(fmt.Sprintf("%-*s", eventWidth, message), code), edge)
+	_, _ = fmt.Fprintf(t.w, "%s %-*s %s %s %s %s %s\n", edge, dateWidth, at, edge, t.paint(fmt.Sprintf("%-*s", levelWidth, level), code), edge, t.paint(fmt.Sprintf("%-*s", t.eventColumns, message), code), edge)
 }
 
 func (t *updateTable) WriteLine(line string) {
@@ -86,7 +102,8 @@ func (t *updateTable) WriteLine(line string) {
 	case "SUCCESS":
 		code = "32"
 	}
-	for i, part := range wrapEvent(message, eventWidth) {
+	if t.compact{_,_=fmt.Fprintln(t.w,t.paint(at+" ["+level+"] "+message,code));return}
+	for i, part := range wrapEvent(message, t.eventColumns) {
 		if i > 0 {
 			at = ""
 			level = ""

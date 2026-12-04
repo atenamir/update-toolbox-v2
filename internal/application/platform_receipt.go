@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"os"
+	"path/filepath"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -72,4 +74,26 @@ func ReadPlatformReceipt(cfg runtimeconfig.Config, name string) (PlatformReceipt
 		return PlatformReceipt{}, errors.New("invalid terminal platform progress")
 	}
 	return p, nil
+}
+
+// ReconcilePlatformReceipt derives a read-only view of a stale receipt from
+// its exact operation. An existing lock is never ignored or removed.
+func ReconcilePlatformReceipt(cfg runtimeconfig.Config,p PlatformReceipt) PlatformReceipt {
+	p.Status="failed"
+	p.Code="interrupted"
+	p.Message="Update interrupted; inspect operation state."
+	if p.OperationID=="" {return p}
+	if _,err:=os.Lstat(filepath.Join(cfg.StateDir,"operation.lock"));!errors.Is(err,os.ErrNotExist){return p}
+	record,err:=CurrentOperation(cfg)
+	if err!=nil || record.OperationID!=p.OperationID {
+		record,err=CompletedOperation(cfg,p.OperationID)
+	}
+	if err!=nil || record.OperationID!=p.OperationID || record.State.Status!=orchestrator.ExecutionSucceeded {return p}
+	// Recheck after reading the journal to avoid accepting an active lock.
+	if _,err:=os.Lstat(filepath.Join(cfg.StateDir,"operation.lock"));!errors.Is(err,os.ErrNotExist){return p}
+	p.Status="succeeded"
+	p.Code=""
+	p.Message=""
+	p.Progress=record.Progress
+	return p
 }

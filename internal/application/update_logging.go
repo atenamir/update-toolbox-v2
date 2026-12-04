@@ -61,7 +61,10 @@ func (l *updateLog) event(level, message string) {
 		// A logging failure must never rewrite the result of a completed
 		// update or prevent compensation. The durable journal is authoritative.
 		l.warned = true
+		// Do not repeatedly wait for a broken/locked sink during recovery.
+		l.file=nil
 		_, _ = fmt.Fprintln(os.Stderr, updatelog.Line(time.Now(), "WARN", l.id, "Update log write failed; consult operation journal"))
+		_, _ = fmt.Fprintln(os.Stderr,line)
 	}
 	if l.display != nil {
 		l.display(line)

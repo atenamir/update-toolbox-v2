@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // RestoreStorageToCopy restores storage/app files only into a new private lab
@@ -32,6 +34,13 @@ func RestoreStorageToCopy(ctx context.Context, backupDir string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	var bytes uint64
+	for _,entry:=range manifest.Files{
+		if entry.Path=="database.sql"{continue}
+		if entry.Size<0 || uint64(entry.Size)>^uint64(0)-bytes{_ = os.RemoveAll(destDir);return "",fmt.Errorf("invalid restore size")}
+		bytes+=uint64(entry.Size)
+	}
+	if err:=runtimeconfig.CheckCopySpace(destDir,bytes);err!=nil{_ = os.RemoveAll(destDir);return "",err}
 	complete := false
 	defer func() {
 		if !complete {

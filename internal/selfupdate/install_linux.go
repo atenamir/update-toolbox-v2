@@ -162,10 +162,11 @@ func receiptPath(target string) string  { return target + ".self-update.json" }
 func previousPath(target string) string { return target + ".previous" }
 
 func publishReceipt(target string, r Receipt) error {
-	f, err := os.OpenFile(receiptPath(target), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := os.CreateTemp(filepath.Dir(target), ".toolbox-receipt-*")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(f.Name())
 	err = json.NewEncoder(f).Encode(r)
 	if err == nil {
 		err = f.Sync()
@@ -173,6 +174,7 @@ func publishReceipt(target string, r Receipt) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
+	if err:=os.Link(f.Name(),receiptPath(target));err!=nil{return err}
 	return syncDir(filepath.Dir(target))
 }
 
@@ -264,13 +266,15 @@ func Install(ctx context.Context, target, candidate, installed, key string, r Re
 		return result, err
 	}
 	result = Receipt{From: r.From, To: r.To, PreviousSHA256: oldDigest, NewSHA256: newDigest}
-	if err := os.Link(target, previousPath(target)); err != nil {
-		return Receipt{}, err
-	}
-	if err := syncDir(filepath.Dir(target)); err != nil {
+	// Publish a complete receipt before creating the predecessor link.
+	// A crash before the link leaves the original binary untouched.
+	if err := publishReceipt(target, result); err != nil {
 		return result, err
 	}
-	if err := publishReceipt(target, result); err != nil {
+	if err := os.Link(target, previousPath(target)); err != nil {
+		return result, err
+	}
+	if err := syncDir(filepath.Dir(target)); err != nil {
 		return result, err
 	}
 	if err := os.Rename(stage.Name(), target); err != nil {
@@ -292,13 +296,16 @@ func Rollback(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
+	current, err := digest(ctx, target)
+	if err != nil {return err}
 	previous, err := digest(ctx, previousPath(target))
+	if errors.Is(err,os.ErrNotExist) && current==r.PreviousSHA256 {
+		// Receipt was published but predecessor was not yet linked, or
+		// finalization of an already rolled-back binary was interrupted.
+		return nil
+	}
 	if err != nil || previous != r.PreviousSHA256 {
 		return errors.New("previous binary missing or corrupt")
-	}
-	current, err := digest(ctx, target)
-	if err != nil {
-		return err
 	}
 	if current == r.NewSHA256 {
 		// A temporary hard link keeps the original backup intact until sync.
