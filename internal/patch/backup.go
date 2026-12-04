@@ -73,6 +73,7 @@ func CreateBackupAt(
 		}
 	}()
 
+	modes := make(map[string]uint32)
 	for _, file := range manifest.Files {
 		switch file.Status {
 		case "A":
@@ -80,10 +81,12 @@ func CreateBackupAt(
 			//================= Recovery uses the manifest to remove them ======================
 
 		case "M", "D":
+			var mode uint32
 			if err := copyBackupFile(
 				installed,
 				backupDir,
 				file.Path,
+				&mode,
 			); err != nil {
 				return "", fmt.Errorf(
 					"back up %q: %w",
@@ -91,6 +94,7 @@ func CreateBackupAt(
 					err,
 				)
 			}
+			modes[file.Path] = mode
 
 		default:
 			return "", fmt.Errorf(
@@ -112,7 +116,7 @@ func CreateBackupAt(
 		return "", fmt.Errorf("save backup manifest: %w", err)
 	}
 
-	if err := makeBackupIntegrityIndex(backupDir, manifest); err != nil {
+	if err := makeBackupIntegrityIndex(backupDir, manifest, modes); err != nil {
 		return "", fmt.Errorf("write backup integrity index: %w", err)
 	}
 	if err := VerifyBackupIntegrity(backupDir); err != nil {
@@ -130,6 +134,7 @@ func copyBackupFile(
 	installed *os.Root,
 	backupDir string,
 	patchPath string,
+	modeOut ...*uint32,
 ) error {
 
 	if !validPatchPath(patchPath) {
@@ -165,7 +170,7 @@ func copyBackupFile(
 		return fmt.Errorf("stat opened source: %w", err)
 	}
 
-	if !openedInfo.Mode().IsRegular() {
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) || info.Size() != openedInfo.Size() {
 		return fmt.Errorf("opened source is not a regular file")
 	}
 
@@ -191,7 +196,20 @@ func copyBackupFile(
 		return fmt.Errorf("create backup file: %w", err)
 	}
 
-	_, copyErr := io.Copy(target, source)
+	if len(modeOut) > 0 && modeOut[0] != nil {
+		*modeOut[0] = uint32(openedInfo.Mode().Perm())
+	}
+	if openedInfo.Size() < 0 || openedInfo.Size() > maxBackupSnapshotBytes {
+		_ = target.Close()
+		return fmt.Errorf("backup file exceeds size limit")
+	}
+	_, copyErr := io.CopyN(target, source, openedInfo.Size())
+	if copyErr == nil {
+		var extra [1]byte
+		if n, err := source.Read(extra[:]); n != 0 || err != io.EOF {
+			copyErr = fmt.Errorf("backup file changed during copy")
+		}
+	}
 
 	if copyErr == nil {
 		copyErr = target.Sync()

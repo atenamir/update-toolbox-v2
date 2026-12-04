@@ -20,6 +20,7 @@ type PatchFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
 	SHA256 string `json:"sha256,omitempty"`
+	Mode uint32 `json:"mode,omitempty"`
 }
 
 // BuildPatchManifest creates a list of changed files.
@@ -136,6 +137,15 @@ func BuildPatchManifestWithHashes(
 			}
 
 			file.SHA256 = CalculateSHA256(data)
+			commit, err := ResolveTag(repoPath, toVersion)
+			if err != nil {
+				return PatchManifest{}, err
+			}
+			blob, err := inspectComponentBlob(repoPath, commit, file.Path)
+			if err != nil {
+				return PatchManifest{}, err
+			}
+			file.Mode = uint32(blob.mode)
 
 		case "D":
 			// Deleted files have no content in target.

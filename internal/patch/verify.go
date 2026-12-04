@@ -49,6 +49,7 @@ func ReadVerifiedPatchManifest(
 	manifestFound := false
 
 	archiveHashes := make(map[string]string)
+	archiveModes := make(map[string]int64)
 	var totalSize int64
 	entryCount := 0
 
@@ -168,6 +169,7 @@ func ReadVerifiedPatchManifest(
 			)
 		}
 
+		archiveModes[relativePath] = header.Mode
 		archiveHashes[relativePath] = hex.EncodeToString(
 			hasher.Sum(nil),
 		)
@@ -202,6 +204,9 @@ func ReadVerifiedPatchManifest(
 
 		switch changed.Status {
 		case "A", "M":
+			if archiveModes[changed.Path] != int64(targetPatchMode(changed)) {
+				return PatchManifest{}, fmt.Errorf("file mode mismatch for %q", changed.Path)
+			}
 			actualHash, exists := archiveHashes[changed.Path]
 			if !exists {
 				return PatchManifest{}, fmt.Errorf(

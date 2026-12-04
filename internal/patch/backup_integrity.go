@@ -23,6 +23,7 @@ type BackupIntegrityFile struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	Mode *uint32 `json:"mode,omitempty"`
 }
 
 func backupFileDigest(root *os.Root, name string) (string, int64, error) {
@@ -53,7 +54,7 @@ func backupFileDigest(root *os.Root, name string) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), size, nil
 }
 
-func makeBackupIntegrityIndex(dir string, manifest PatchManifest) error {
+func makeBackupIntegrityIndex(dir string, manifest PatchManifest, originalModes ...map[string]uint32) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -76,7 +77,15 @@ func makeBackupIntegrityIndex(dir string, manifest PatchManifest) error {
 		if err != nil {
 			return fmt.Errorf("hash backup %q: %w", item.Path, err)
 		}
-		index.Files = append(index.Files, BackupIntegrityFile{Path: item.Path, SHA256: hash, Size: size})
+		entry := BackupIntegrityFile{Path: item.Path, SHA256: hash, Size: size}
+		if len(originalModes) > 0 {
+			mode, ok := originalModes[0][item.Path]
+			if !ok {
+				return fmt.Errorf("missing original mode for %q", item.Path)
+			}
+			entry.Mode = &mode
+		}
+		index.Files = append(index.Files, entry)
 	}
 	data, err := json.MarshalIndent(index, "", "  ")
 	if err != nil {
@@ -144,7 +153,7 @@ func readBackupRegularFile(root *os.Root, name string, limit int64) ([]byte, err
 // checked, and returns those values to recovery without a second path read.
 // This does not make concurrently mutable backup files immutable; callers must
 // operate on exclusive, trusted snapshots before production use.
-func readVerifiedBackupManifest(dir string) (PatchManifest, error) {
+func readVerifiedBackupManifest(dir string, originalModes ...map[string]uint32) (PatchManifest, error) {
 	var empty PatchManifest
 	if dir == "" || !filepath.IsAbs(dir) {
 		return empty, fmt.Errorf("backup directory must be absolute")
@@ -208,6 +217,9 @@ func readVerifiedBackupManifest(dir string) (PatchManifest, error) {
 		if decoded, err := hex.DecodeString(entry.SHA256); err != nil || len(decoded) != sha256.Size {
 			return empty, fmt.Errorf("invalid backup SHA256 for %q", entry.Path)
 		}
+		if entry.Mode != nil && *entry.Mode > 0777 {
+			return empty, fmt.Errorf("invalid original file mode for %q", entry.Path)
+		}
 		if entry.Size < 0 {
 			return empty, fmt.Errorf("invalid backup size for %q", entry.Path)
 		}
@@ -221,6 +233,9 @@ func readVerifiedBackupManifest(dir string) (PatchManifest, error) {
 		}
 		if actual != entry.SHA256 || size != entry.Size {
 			return empty, fmt.Errorf("backup integrity mismatch for %q", entry.Path)
+		}
+		if len(originalModes) > 0 && entry.Mode != nil {
+			originalModes[0][entry.Path] = *entry.Mode
 		}
 	}
 	return manifest, nil

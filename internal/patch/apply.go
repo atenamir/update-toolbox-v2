@@ -97,7 +97,7 @@ func ApplyPatchToCopy(
 	}
 
 	//================== Back up old files before applying changes =====================
-	backupDir, err := CreateBackup(manifest, updatedDir)
+	backupDir, err := CreateBackup(manifest, installDir)
 	if err != nil {
 		return "", "", fmt.Errorf("create backup: %w", err)
 	}
@@ -341,6 +341,9 @@ func applyArchiveFiles(
 		}
 
 		_, copyErr := io.CopyN(target, tr, header.Size)
+		if copyErr == nil {
+			copyErr = target.Chmod(os.FileMode(header.Mode))
+		}
 		closeErr := target.Close()
 
 		if copyErr != nil {

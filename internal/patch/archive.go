@@ -16,9 +16,13 @@ func writeTarEntry(
 	name string,
 	data []byte,
 ) error {
+	return writeTarEntryMode(tw, name, data, 0644)
+}
+
+func writeTarEntryMode(tw *tar.Writer, name string, data []byte, mode int64) error {
 	header := &tar.Header{
 		Name:     name,
-		Mode:     0644,
+		Mode:     mode,
 		Size:     int64(len(data)),
 		Typeflag: tar.TypeReg,
 	}
@@ -80,6 +84,9 @@ func ValidatePatchManifest(manifest PatchManifest) error {
 
 		switch file.Status {
 		case "A", "M":
+			if file.Mode != 0 && file.Mode != 0644 && file.Mode != 0755 {
+				return fmt.Errorf("unsupported target mode for %q", file.Path)
+			}
 			if len(file.SHA256) != 64 {
 				return fmt.Errorf(
 					"missing or invalid SHA256 for %q",
@@ -98,6 +105,9 @@ func ValidatePatchManifest(manifest PatchManifest) error {
 			}
 
 		case "D":
+			if file.Mode != 0 {
+				return fmt.Errorf("deleted file %q must not have a target mode", file.Path)
+			}
 			if file.SHA256 != "" {
 				return fmt.Errorf(
 					"deleted file %q must not have SHA256",
@@ -126,6 +136,7 @@ func CreatePatchArchive(
 	type archiveFile struct {
 		name string
 		data []byte
+		mode int64
 	}
 
 	files := make([]archiveFile, 0, len(manifest.Files))
@@ -159,6 +170,7 @@ func CreatePatchArchive(
 		files = append(files, archiveFile{
 			name: "files/" + changed.Path,
 			data: data,
+			mode: int64(targetPatchMode(changed)),
 		})
 	}
 
@@ -202,14 +214,23 @@ func CreatePatchArchive(
 	}
 
 	for _, entry := range files {
-		if err := writeTarEntry(
+		if err := writeTarEntryMode(
 			tarWriter,
 			entry.name,
 			entry.data,
+			entry.mode,
 		); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// Older lab manifests omitted mode and used ordinary non-executable files.
+func targetPatchMode(file PatchFile) uint32 {
+	if file.Mode == 0 {
+		return 0644
+	}
+	return file.Mode
 }

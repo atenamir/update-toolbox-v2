@@ -26,7 +26,8 @@ func RecoverPatchToCopy(
 		return "", fmt.Errorf("snapshot recovery backup: %w", err)
 	}
 	defer os.RemoveAll(snapshotDir)
-	manifest, err := readVerifiedBackupManifest(snapshotDir)
+	modes := make(map[string]uint32)
+	manifest, err := readVerifiedBackupManifest(snapshotDir, modes)
 	if err != nil {
 		return "", fmt.Errorf("verify recovery snapshot: %w", err)
 	}
@@ -136,8 +137,12 @@ func RecoverPatchToCopy(
 			}
 
 		case "M", "D":
+			mode, ok := modes[file.Path]
+			if !ok {
+				mode = 0600 // legacy lab backup without permission metadata
+			}
 			if err := restoreBackupFile(
-				backup, recovered, relativePath,
+				backup, recovered, relativePath, os.FileMode(mode),
 			); err != nil {
 				return "", fmt.Errorf(
 					"restore %q: %w",
@@ -262,6 +267,7 @@ func restoreBackupFile(
 	backup *os.Root,
 	installed *os.Root,
 	relativePath string,
+	mode ...os.FileMode,
 ) error {
 	info, err := backup.Lstat(relativePath)
 	if err != nil {
@@ -310,6 +316,9 @@ func restoreBackupFile(
 	}
 
 	_, copyErr := io.Copy(target, source)
+	if copyErr == nil && len(mode) > 0 {
+		copyErr = target.Chmod(mode[0])
+	}
 	if copyErr == nil {
 		copyErr = target.Sync()
 	}

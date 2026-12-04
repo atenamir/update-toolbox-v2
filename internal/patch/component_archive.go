@@ -126,6 +126,7 @@ func BuildComponentArchiveForTarget(plan ComponentRepositoryPlan, outputPath str
 
 		totalSize += blob.size
 		blobs[change.Path] = blob
+		manifest.Files[len(manifest.Files)-1].Mode = uint32(blob.mode)
 	}
 
 	if err := ValidatePatchManifest(manifest); err != nil {
