@@ -27,7 +27,7 @@ ORDER BY k.CONSTRAINT_SCHEMA,k.TABLE_NAME,k.CONSTRAINT_NAME,k.ORDINAL_POSITION`
 	}
 	type relation struct {
 		schema, table, name string
-		child, parent []string
+		child, parent       []string
 	}
 	var relations []relation
 	for rows.Next() {
@@ -37,7 +37,7 @@ ORDER BY k.CONSTRAINT_SCHEMA,k.TABLE_NAME,k.CONSTRAINT_NAME,k.ORDINAL_POSITION`
 			return err
 		}
 		if len(relations) == 0 || relations[len(relations)-1].schema != schema || relations[len(relations)-1].table != table || relations[len(relations)-1].name != name {
-			relations = append(relations, relation{schema:schema,table:table,name:name})
+			relations = append(relations, relation{schema: schema, table: table, name: name})
 		}
 		last := &relations[len(relations)-1]
 		last.child = append(last.child, child)
@@ -54,24 +54,24 @@ ORDER BY k.CONSTRAINT_SCHEMA,k.TABLE_NAME,k.CONSTRAINT_NAME,k.ORDINAL_POSITION`
 		if !local {
 			return fmt.Errorf("cross-schema cascade blocks restore of %s", rule.Table)
 		}
-		columns := make([]string,len(fk.parent))
-		join := make([]string,len(fk.parent))
+		columns := make([]string, len(fk.parent))
+		join := make([]string, len(fk.parent))
 		for i, col := range fk.parent {
 			columns[i] = quote(col)
-			join[i] = "child."+quote(fk.child[i])+"=parent."+quote(col)
+			join[i] = "child." + quote(fk.child[i]) + "=parent." + quote(col)
 		}
 		// In the serializable write transaction, the locking read also
 		// prevents a concurrent insert from creating a new matching child.
 		// If a writer races with the FK check, a deadlock or lock timeout
 		// aborts the restore. Deployment still requires writer fencing.
-		q := "SELECT 1 FROM "+quote(fk.table)+" AS child JOIN (SELECT "+strings.Join(columns,",")+" FROM "+quote(rule.Table)+" WHERE "+rule.Predicate+") AS parent ON "+strings.Join(join," AND ")+" LIMIT 1 FOR UPDATE"
+		q := "SELECT 1 FROM " + quote(fk.table) + " AS child JOIN (SELECT " + strings.Join(columns, ",") + " FROM " + quote(rule.Table) + " WHERE " + rule.Predicate + ") AS parent ON " + strings.Join(join, " AND ") + " LIMIT 1 FOR UPDATE"
 		var exists int
-		err := tx.QueryRowContext(ctx,q,argsFor(rule,id)...).Scan(&exists)
+		err := tx.QueryRowContext(ctx, q, argsFor(rule, id)...).Scan(&exists)
 		if err == nil {
-			return fmt.Errorf("restore of %s would implicitly mutate %s through %s",rule.Table,fk.table,fk.name)
+			return fmt.Errorf("restore of %s would implicitly mutate %s through %s", rule.Table, fk.table, fk.name)
 		}
-		if !errors.Is(err,sql.ErrNoRows) {
-			return fmt.Errorf("verify cascade for %s: %w",rule.Table,err)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("verify cascade for %s: %w", rule.Table, err)
 		}
 	}
 	return nil
