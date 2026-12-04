@@ -29,3 +29,7 @@ Failures show ERROR and a specific reason (already-current, downgrade, patch ext
 Verify the actual V1 Supervisor directory and permissions on the Baadbaan test VM. This does not remove the production execution gate.
 
 Authenticated API uploads rejected before execution produce a safe rejection event without logging the requested path. Native SQL/storage backup, storage restore and database restore have separate duration events. Interactive CLI success/error/warning lines are green/red/yellow; NO_COLOR disables ANSI colors, and redirected streams and the log file are plain text.
+
+## Framed support view
+
+The CLI renders a streaming blue-bordered table with a centered Update Toolbox V2 title, date/time including server UTC offset, level and event columns. Long messages wrap inside the frame; no screen clearing or cursor movement is used. ERROR/SUCCESS/WARN are red/green/yellow on an interactive terminal. Redirected output is framed ASCII without ANSI. The persistent log retains one timestamped plain-text record with operation ID per event for tail -F, rotation and search. API response JSON is unchanged. The table is a CLI view, not a change to the Baadbaan web frontend.

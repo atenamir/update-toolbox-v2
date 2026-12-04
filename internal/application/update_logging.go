@@ -61,7 +61,7 @@ func (l *updateLog) event(level, message string) {
 		// A logging failure must never rewrite the result of a completed
 		// update or prevent compensation. The durable journal is authoritative.
 		l.warned = true
-		_, _ = fmt.Fprintln(os.Stderr, "WARNING: update log write failed; consult operation journal")
+		_, _ = fmt.Fprintln(os.Stderr, updatelog.Line(time.Now(), "WARN", l.id, "Update log write failed; consult operation journal"))
 	}
 	if l.display != nil {
 		l.display(line)
@@ -177,7 +177,7 @@ func safeUpdateReason(err error, phase string) string {
 func LogRejectedUpload(cfg runtimeconfig.Config) {
 	l, err := openUpdateLog(cfg, nil)
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "WARNING: update log unavailable for rejected upload")
+		_, _ = fmt.Fprintln(os.Stderr, updatelog.Line(time.Now(), "WARN", "", "Update log unavailable for rejected upload"))
 		return
 	}
 	l.event("ERROR", "Patch upload rejected: file or signature unavailable in approved inventory")

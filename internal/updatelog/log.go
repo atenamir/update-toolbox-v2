@@ -33,3 +33,18 @@ func Bar(percent int) string {
 	n := percent * 30 / 100
 	return fmt.Sprintf("[%s%s] %3d%%", strings.Repeat("=", n), strings.Repeat("-", 30-n), percent)
 }
+
+// SplitLine decodes only our canonical presentation format. It preserves
+// the timestamp including offset and leaves the message untouched.
+func SplitLine(line string)(at,level,id,message string,ok bool){
+	const stampWidth=len("2006-01-02 15:04:05 -0700")
+	if len(line)<=stampWidth || !strings.HasPrefix(line[stampWidth:]," ["){return}
+	at=line[:stampWidth]
+	if _,err:=time.Parse("2006-01-02 15:04:05 -0700",at);err!=nil{return}
+	level,rest,found:=strings.Cut(line[stampWidth+2:],"] [")
+	if !found{return at,"","","",false}
+	id,message,found=strings.Cut(rest,"] ")
+	if !found{return at,"","","",false}
+	switch level{case "INFO","WARN","ERROR","SUCCESS":return at,level,id,message,true}
+	return at,"","","",false
+}
