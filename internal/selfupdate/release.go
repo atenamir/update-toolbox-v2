@@ -17,10 +17,10 @@ const domain = "update-toolbox-v2/self-update/v1:"
 const MaxBinarySize = 256 << 20
 
 type Release struct {
-	From string `json:"from"`
-	To string `json:"to"`
-	OS string `json:"os"`
-	Arch string `json:"arch"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	OS     string `json:"os"`
+	Arch   string `json:"arch"`
 	SHA256 string `json:"sha256"`
 }
 

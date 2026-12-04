@@ -21,10 +21,10 @@ import (
 )
 
 type Receipt struct {
-	From string `json:"from"`
-	To string `json:"to"`
+	From           string `json:"from"`
+	To             string `json:"to"`
 	PreviousSHA256 string `json:"previous_sha256"`
-	NewSHA256 string `json:"new_sha256"`
+	NewSHA256      string `json:"new_sha256"`
 }
 
 func regular(path string) (*os.File, os.FileInfo, error) {
@@ -132,7 +132,7 @@ func probeVersion(ctx context.Context, binary, want string) error {
 	var out boundedOutput
 	cmd.Stdout = &out
 	cmd.Stderr = io.Discard
-	cmd.WaitDelay = 2*time.Second
+	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil || out.overflow {
 		return errors.New("candidate version probe failed")
 	}
@@ -145,7 +145,7 @@ func probeVersion(ctx context.Context, binary, want string) error {
 }
 
 type boundedOutput struct {
-	buf bytes.Buffer
+	buf      bytes.Buffer
 	overflow bool
 }
 
@@ -158,8 +158,8 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func receiptPath(target string) string { return target+".self-update.json" }
-func previousPath(target string) string { return target+".previous" }
+func receiptPath(target string) string  { return target + ".self-update.json" }
+func previousPath(target string) string { return target + ".previous" }
 
 func publishReceipt(target string, r Receipt) error {
 	f, err := os.OpenFile(receiptPath(target), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -265,7 +265,7 @@ func Install(ctx context.Context, target, candidate, installed, key string, r Re
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	result = Receipt{From:r.From, To:r.To, PreviousSHA256:oldDigest, NewSHA256:newDigest}
+	result = Receipt{From: r.From, To: r.To, PreviousSHA256: oldDigest, NewSHA256: newDigest}
 	if err := os.Link(target, previousPath(target)); err != nil {
 		return Receipt{}, err
 	}

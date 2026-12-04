@@ -18,68 +18,121 @@ import (
 func readSelfRelease(path string) (selfupdate.Release, error) {
 	var r selfupdate.Release
 	f, err := os.Open(path)
-	if err != nil { return r, err }
+	if err != nil {
+		return r, err
+	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 4097))
-	if err != nil { return r, err }
-	if len(b) > 4096 { return r, errors.New("self-update manifest too large") }
+	if err != nil {
+		return r, err
+	}
+	if len(b) > 4096 {
+		return r, errors.New("self-update manifest too large")
+	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&r); err != nil { return r, err }
+	if err := d.Decode(&r); err != nil {
+		return r, err
+	}
 	var extra any
-	if err := d.Decode(&extra); err != io.EOF { return r, errors.New("invalid self-update manifest") }
+	if err := d.Decode(&extra); err != io.EOF {
+		return r, errors.New("invalid self-update manifest")
+	}
 	return r, nil
 }
 
 func newSelfUpdateCmd() *cobra.Command {
 	var configPath string
 	var offline, healthy bool
-	root := &cobra.Command{Use:"self-update", Short:"Manage an offline signed Toolbox binary replacement"}
-	root.PersistentFlags().StringVar(&configPath,"config","","Trusted runtime configuration")
-	root.PersistentFlags().BoolVar(&offline,"ack-offline",false,"Confirm service is stopped and all other writers are fenced")
+	root := &cobra.Command{Use: "self-update", Short: "Manage an offline signed Toolbox binary replacement"}
+	root.PersistentFlags().StringVar(&configPath, "config", "", "Trusted runtime configuration")
+	root.PersistentFlags().BoolVar(&offline, "ack-offline", false, "Confirm service is stopped and all other writers are fenced")
 	withLock := func(fn func(runtimeconfig.Config, string) error) (resultErr error) {
-		if !offline { return errors.New("--ack-offline required") }
+		if !offline {
+			return errors.New("--ack-offline required")
+		}
 		cfg, err := runtimeconfig.Load(configPath)
-		if err != nil { return err }
-		if !cfg.StagingExecution || cfg.StateDir == "" || cfg.BundlePublicKey == "" { return errors.New("signed Linux staging configuration required") }
-		if err := runtimeconfig.Compatible(cfg.Target,runtimeconfig.DetectHost()); err != nil { return err }
+		if err != nil {
+			return err
+		}
+		if !cfg.StagingExecution || cfg.StateDir == "" || cfg.BundlePublicKey == "" {
+			return errors.New("signed Linux staging configuration required")
+		}
+		if err := runtimeconfig.Compatible(cfg.Target, runtimeconfig.DetectHost()); err != nil {
+			return err
+		}
 		j, err := orchestrator.OpenJournal(cfg.StateDir)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		lock, err := j.Acquire()
-		if err != nil { return err }
-		defer func(){ resultErr = errors.Join(resultErr,lock.Release()) }()
+		if err != nil {
+			return err
+		}
+		defer func() { resultErr = errors.Join(resultErr, lock.Release()) }()
 		if _, state, err := j.Load(); err == nil {
-			if state.Status != orchestrator.ExecutionSucceeded { return errors.New("unresolved update must be reconciled first") }
-		} else if !errors.Is(err,os.ErrNotExist) { return err }
+			if state.Status != orchestrator.ExecutionSucceeded {
+				return errors.New("unresolved update must be reconciled first")
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		target, err := os.Executable()
-		if err != nil { return err }
-		return fn(cfg,filepath.Clean(target))
+		if err != nil {
+			return err
+		}
+		return fn(cfg, filepath.Clean(target))
 	}
-	root.AddCommand(&cobra.Command{Use:"install <manifest.json> <binary> <signature>",Args:cobra.ExactArgs(3),RunE:func(cmd *cobra.Command,args []string) error {
-		return withLock(func(cfg runtimeconfig.Config,target string) error {
-			r,err := readSelfRelease(args[0]); if err != nil { return err }
-			sig,err := patch.ReadSignature(args[2]); if err != nil { return err }
-			receipt,err := selfupdate.Install(cmd.Context(),target,args[1],Version,cfg.BundlePublicKey,r,sig)
-			if err != nil { return err }
+	root.AddCommand(&cobra.Command{Use: "install <manifest.json> <binary> <signature>", Args: cobra.ExactArgs(3), RunE: func(cmd *cobra.Command, args []string) error {
+		return withLock(func(cfg runtimeconfig.Config, target string) error {
+			r, err := readSelfRelease(args[0])
+			if err != nil {
+				return err
+			}
+			sig, err := patch.ReadSignature(args[2])
+			if err != nil {
+				return err
+			}
+			receipt, err := selfupdate.Install(cmd.Context(), target, args[1], Version, cfg.BundlePublicKey, r, sig)
+			if err != nil {
+				return err
+			}
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(receipt)
 		})
 	}})
-	root.AddCommand(&cobra.Command{Use:"rollback",Args:cobra.NoArgs,RunE:func(cmd *cobra.Command,args []string) error {
-		return withLock(func(_ runtimeconfig.Config,target string) error { return selfupdate.Rollback(cmd.Context(),target) })
+	root.AddCommand(&cobra.Command{Use: "rollback", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		return withLock(func(_ runtimeconfig.Config, target string) error { return selfupdate.Rollback(cmd.Context(), target) })
 	}})
-	finalize := &cobra.Command{Use:"finalize",Args:cobra.NoArgs,RunE:func(cmd *cobra.Command,args []string) error {
-		if !healthy { return errors.New("--ack-healthy required after independent service health check") }
-		return withLock(func(_ runtimeconfig.Config,target string) error { return selfupdate.Finalize(cmd.Context(),target) })
+	finalize := &cobra.Command{Use: "finalize", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		if !healthy {
+			return errors.New("--ack-healthy required after independent service health check")
+		}
+		return withLock(func(_ runtimeconfig.Config, target string) error { return selfupdate.Finalize(cmd.Context(), target) })
 	}}
-	finalize.Flags().BoolVar(&healthy,"ack-healthy",false,"Confirm installed service passed independent health verification")
+	finalize.Flags().BoolVar(&healthy, "ack-healthy", false, "Confirm installed service passed independent health verification")
 	root.AddCommand(finalize)
-	root.AddCommand(&cobra.Command{Use:"sign <manifest.json> <seed> <signature>",Args:cobra.ExactArgs(3),RunE:func(cmd *cobra.Command,args []string) error {
-		r,err := readSelfRelease(args[0]); if err != nil { return err }
-		seed,err := patch.ReadSigningSeed(args[1]); if err != nil { return err }
-		sig,err := selfupdate.Sign(r,seed); if err != nil { return err }
-		f,err := os.OpenFile(args[2],os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600); if err != nil { return err }
-		_,err = f.Write(sig); if err == nil { err = f.Sync() }
-		return errors.Join(err,f.Close())
+	root.AddCommand(&cobra.Command{Use: "sign <manifest.json> <seed> <signature>", Args: cobra.ExactArgs(3), RunE: func(cmd *cobra.Command, args []string) error {
+		r, err := readSelfRelease(args[0])
+		if err != nil {
+			return err
+		}
+		seed, err := patch.ReadSigningSeed(args[1])
+		if err != nil {
+			return err
+		}
+		sig, err := selfupdate.Sign(r, seed)
+		if err != nil {
+			return err
+		}
+		f, err := os.OpenFile(args[2], os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(sig)
+		if err == nil {
+			err = f.Sync()
+		}
+		return errors.Join(err, f.Close())
 	}})
 	return root
 }
