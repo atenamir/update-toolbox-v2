@@ -13,6 +13,10 @@ import (
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
+// ErrExternalExecutionUncertain means a canceled local command may still have
+// a remote or container-side writer. Never infer remote termination from it.
+var ErrExternalExecutionUncertain = errors.New("external execution termination unverified")
+
 type Step struct {
 	Name           string   `json:"name"`
 	Executable     string   `json:"executable"`
@@ -94,11 +98,14 @@ func Run(ctx context.Context, plan Plan, onStep func(index int, phase string) er
 		command.Stderr = &stderr
 		command.Stdout = &stderr
 		err := command.Run()
-		timedOut := errors.Is(stepCtx.Err(), context.DeadlineExceeded)
+		contextErr := stepCtx.Err()
 		cancel()
 		if err != nil {
-			if timedOut {
-				return fmt.Errorf("command %q timed out: %w", step.Name, err)
+			if errors.Is(contextErr, context.DeadlineExceeded) {
+				return fmt.Errorf("command %q timed out: %w", step.Name, errors.Join(err, ErrExternalExecutionUncertain))
+			}
+			if contextErr != nil || errors.Is(err, exec.ErrWaitDelay) {
+				return fmt.Errorf("command %q canceled or termination uncertain: %w", step.Name, errors.Join(err, ErrExternalExecutionUncertain))
 			}
 			return fmt.Errorf("command %q failed: %w", step.Name, err)
 		}

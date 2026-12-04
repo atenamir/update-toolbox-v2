@@ -103,7 +103,7 @@ func Dump(ctx context.Context, r Request) (Result, error) {
 	args := []string{
 		"compose", "-f", r.ComposeFile, "run", "--rm", "-T", "-e", "MYSQL_PWD",
 		r.DatabaseService, "mariadb-dump",
-		"--single-transaction", "--quick",
+		"--single-transaction", "--quick", "--routines", "--events", "--triggers", "--add-drop-table",
 		"--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port,
 		"--", r.Database,
 	}

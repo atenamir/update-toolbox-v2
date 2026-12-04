@@ -184,6 +184,7 @@ type stagingRunner struct {
 	backedUp              []string
 	mutationStarted       bool
 	trafficReleaseStarted bool
+	externalExecutionUncertain bool
 	protectedPaths        map[string][]string
 	archives              map[string]componentArchiveIdentity
 }
@@ -245,6 +246,9 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		}
 	}
 	if err := r.run(ctx, step.Command); err != nil {
+		if errors.Is(err, workflow.ErrExternalExecutionUncertain) {
+			r.externalExecutionUncertain = true
+		}
 		return err
 	}
 	if step.Command == component+".snapshot-backup" {
@@ -279,6 +283,9 @@ func (r *stagingRunner) run(ctx context.Context, name string) error {
 // Recovery is compensating execution, not a new update or a downgrade request.
 // The failed operation remains blocked for operator reconciliation.
 func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
+	if r.externalExecutionUncertain {
+		return errors.Join(errors.New("external termination unverified; offline operator recovery required"), writeRecoveryFile(r.workspace, "recovery-status.txt", []byte("external termination unverified; offline operator recovery required\n")))
+	}
 	// Once any ingress might have reopened, restoring a database snapshot
 	// could erase new customer writes. Refuse destructive compensation.
 	if r.trafficReleaseStarted {
