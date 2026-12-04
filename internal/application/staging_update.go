@@ -64,6 +64,11 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	request := PreflightRequest{BundlePath: snapshot, VersionFiles: map[string]string{}}
 	for _, part := range manifest.Components {
+		if cfg.RequireBundleSignature {
+			inner,err:=patch.ReadVerifiedPatchManifest(filepath.Join(artifactDir,filepath.FromSlash(part.Archive)))
+			if err!=nil { return zero,err }
+			if inner.FormatVersion!=2 { return zero,fmt.Errorf("signed execution requires source-bound format 2 for %q",part.Name) }
+		}
 		request.VersionFiles[part.Name] = cfg.VersionFiles[part.Name]
 	}
 	preflight, err := s.preflight(ctx, request, cfg.ProtectedPaths)

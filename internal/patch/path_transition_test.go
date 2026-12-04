@@ -96,3 +96,13 @@ func TestPathTransitionRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestRejectExistingCaseAliasBeforeApply(t *testing.T) {
+	install:=t.TempDir()
+	archiveTestWriteFile(t,filepath.Join(install,"version.txt"),"1.0.0")
+	archiveTestWriteFile(t,filepath.Join(install,"new.php"),"customer")
+	m:=PatchManifest{FromVersion:"1.0.0",ToVersion:"1.1.0",Files:[]PatchFile{{Path:"New.php",Status:"A",SHA256:CalculateSHA256([]byte("new"))}}}
+	archive:=filepath.Join(t.TempDir(),"patch.tar.gz")
+	writeApplyTestArchive(t,archive,m,[]byte("new"))
+	if _,_,err:=ApplyPatchToCopy(archive,install);err==nil || !strings.Contains(err.Error(),"case collision") { t.Fatalf("case alias was not rejected: %v",err) }
+}

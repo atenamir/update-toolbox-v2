@@ -296,34 +296,27 @@ func validateTransitionDirectoryMetadata(manifest PatchManifest, directories []B
 	if len(directories) > maxBackupSnapshotFiles {
 		return fmt.Errorf("too many backup directories")
 	}
-	added, deleted := map[string]bool{}, map[string]bool{}
-	for _, file := range manifest.Files {
-		if file.Status == "A" {
-			added[file.Path] = true
-		}
-		if file.Status == "D" {
-			for parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(file.Path))); parent != "."; parent = filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
-				deleted[parent] = true
+	added, expected := map[string]bool{}, map[string]bool{}
+	for _,file:=range manifest.Files { if file.Status=="A" { added[file.Path]=true } }
+	for _,file:=range manifest.Files {
+		if file.Status!="D" { continue }
+		var parents []string
+		for parent:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(file.Path)));parent!=".";parent=filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
+			parents=append(parents,parent)
+			if added[parent] {
+				for _,p:=range parents { expected[p]=true }
+				break
 			}
 		}
 	}
+	if len(directories)!=len(expected) { return fmt.Errorf("transition directory metadata count mismatch") }
 	seen := map[string]bool{}
 	for _, dir := range directories {
-		if !validPatchPath(dir.Path) || dir.Mode > 0777 || seen[dir.Path] || !deleted[dir.Path] {
+		if !validPatchPath(dir.Path) || dir.Mode > 0777 || seen[dir.Path] || !expected[dir.Path] {
 			return fmt.Errorf("invalid transition directory metadata: %q", dir.Path)
 		}
 		if err := dir.Owner.validate(); err != nil {
 			return err
-		}
-		related := false
-		for p := dir.Path; p != "."; p = filepath.ToSlash(filepath.Dir(filepath.FromSlash(p))) {
-			if added[p] {
-				related = true
-				break
-			}
-		}
-		if !related {
-			return fmt.Errorf("unrelated transition directory metadata: %q", dir.Path)
 		}
 		seen[dir.Path] = true
 	}

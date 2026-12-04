@@ -144,7 +144,7 @@ func copyBundleForInspection(sourcePath, destinationPath string) error {
 	if err != nil {
 		return err
 	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size()!=info.Size() || opened.Size()>maxBundleInputBytes {
 		return fmt.Errorf("bundle changed during open")
 	}
 	output, err := os.OpenFile(destinationPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -154,12 +154,14 @@ func copyBundleForInspection(sourcePath, destinationPath string) error {
 	_, copyErr := io.CopyN(output, source, opened.Size())
 	var extra [1]byte
 	n, extraErr := source.Read(extra[:])
+	after,statErr:=source.Stat()
 	syncErr := output.Sync()
 	closeErr := output.Close()
 	if copyErr != nil {
 		return copyErr
 	}
-	if n != 0 || extraErr != io.EOF {
+	if statErr!=nil { return statErr }
+	if n != 0 || extraErr != io.EOF || after.Size()!=opened.Size() || !after.ModTime().Equal(opened.ModTime()) {
 		return fmt.Errorf("bundle changed during copy")
 	}
 	if syncErr != nil {
