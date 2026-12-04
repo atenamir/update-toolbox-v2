@@ -43,6 +43,17 @@ func BuildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 // BuildMultiComponentPackageForTarget stamps a platform target on the bundle
 // and each nested component patch. Nil is permitted for legacy lab fixtures only.
 func BuildMultiComponentPackageForTarget(releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target) error {
+	return buildMultiComponentPackage(releases, repos, outputPath, target, nil)
+}
+
+func BuildMultiComponentPackageWithConfig(releases []Manifest, repos map[string]string, outputPath string, cfg runtimeconfig.Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	return buildMultiComponentPackage(releases, repos, outputPath, &cfg.Target, cfg.ProtectedPaths)
+}
+
+func buildMultiComponentPackage(releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string) error {
 	if target != nil {
 		if err := target.Validate(); err != nil {
 			return fmt.Errorf("invalid bundle target: %w", err)
@@ -81,7 +92,7 @@ func BuildMultiComponentPackageForTarget(releases []Manifest, repos map[string]s
 			return fmt.Errorf("invalid component %q", plan.Name)
 		}
 		artifact := filepath.Join(stage, plan.Name+".tar.gz")
-		if err := BuildComponentArchiveForTarget(plan, artifact, target); err != nil {
+		if err := buildComponentArchive(plan, artifact, target, protected[plan.Name]); err != nil {
 			return fmt.Errorf("build %s: %w", plan.Name, err)
 		}
 		f, err := os.Open(artifact)
@@ -136,7 +147,7 @@ func BuildMultiComponentPackageForTarget(releases []Manifest, repos map[string]s
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := VerifyMultiComponentPackage(tmpPath); err != nil {
+	if err := VerifyMultiComponentPackageWithPolicy(tmpPath, protected); err != nil {
 		return fmt.Errorf("verify bundle: %w", err)
 	}
 	if err := os.Link(tmpPath, outputPath); err != nil {
@@ -210,6 +221,10 @@ func writeBundle(out *os.File, packageJSON, bundleJSON []byte, manifest BundleMa
 // VerifyMultiComponentPackage validates the outer bundle and every embedded patch,
 // including hashes, version metadata, file manifests, and OS targets.
 func VerifyMultiComponentPackage(path string) error {
+	return VerifyMultiComponentPackageWithPolicy(path, nil)
+}
+
+func VerifyMultiComponentPackageWithPolicy(path string, protected map[string][]string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -312,6 +327,9 @@ func VerifyMultiComponentPackage(path string) error {
 			inner, err := ReadVerifiedPatchManifest(tmpPath)
 			if err != nil {
 				return fmt.Errorf("invalid nested patch for %q: %w", component.Name, err)
+			}
+			if err := ValidateProtectedManifest(inner, protected[component.Name]); err != nil {
+				return fmt.Errorf("component %q: %w", component.Name, err)
 			}
 			if inner.FromVersion != component.FromVersion || inner.ToVersion != component.ToVersion {
 				return fmt.Errorf("nested patch version mismatch for %q", component.Name)

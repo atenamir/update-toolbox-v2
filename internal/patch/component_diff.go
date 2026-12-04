@@ -24,6 +24,10 @@ var commitIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$`)
 func GetComponentChanges(
 	plan ComponentRepositoryPlan,
 ) ([]ComponentFileChange, error) {
+	return getComponentChanges(plan, nil)
+}
+
+func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]ComponentFileChange, error) {
 	if strings.TrimSpace(plan.Name) == "" ||
 		strings.TrimSpace(plan.RepoPath) == "" {
 		return nil, fmt.Errorf("component name and repository are required")
@@ -93,7 +97,7 @@ func GetComponentChanges(
 		status := string(parts[i])
 		path := string(parts[i+1])
 
-		if protectedPatchPath(path) {
+		if configuredProtectedPath(path, extra) {
 			continue
 		}
 

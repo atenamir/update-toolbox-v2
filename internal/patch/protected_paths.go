@@ -1,6 +1,9 @@
 package patch
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // protectedPatchPath is the non-overridable union of the V1 exclusions.
 // Patches can also be applied independently of a bundle, so trusting a
@@ -51,4 +54,34 @@ func portablePatchPath(name string) bool {
 		}
 	}
 	return true
+}
+
+// configuredProtectedPath matches an operator-defined exact path or subtree.
+// Ancestor collisions are rejected too: a file may not replace a protected
+// directory, even if the current installation does not yet contain it.
+func configuredProtectedPath(name string, extra []string) bool {
+	if protectedPatchPath(name) {
+		return true
+	}
+	name = strings.ToLower(name)
+	for _, entry := range extra {
+		entry = strings.ToLower(entry)
+		if name == entry || strings.HasPrefix(name, entry+"/") || strings.HasPrefix(entry, name+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateProtectedManifest adds local policy to the non-overridable baseline.
+func ValidateProtectedManifest(manifest PatchManifest, extra []string) error {
+	if err := ValidatePatchManifest(manifest); err != nil {
+		return err
+	}
+	for _, file := range manifest.Files {
+		if configuredProtectedPath(file.Path, extra) {
+			return fmt.Errorf("configured protected patch path %q", file.Path)
+		}
+	}
+	return nil
 }

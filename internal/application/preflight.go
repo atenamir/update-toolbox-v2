@@ -42,6 +42,10 @@ type Service struct {
 }
 
 func (s Service) Preflight(ctx context.Context, request PreflightRequest) (PreflightResult, error) {
+	return s.preflight(ctx, request, nil)
+}
+
+func (s Service) preflight(ctx context.Context, request PreflightRequest, protected map[string][]string) (PreflightResult, error) {
 	var empty PreflightResult
 	if ctx == nil {
 		return empty, fmt.Errorf("context is required")
@@ -58,7 +62,7 @@ func (s Service) Preflight(ctx context.Context, request PreflightRequest) (Prefl
 	}
 	host := detect()
 	// Fail closed on old packages without an explicit Linux OS target.
-	bundle, digest, err := patch.CheckVerifiedBundleTargetIdentity(request.BundlePath, host)
+	bundle, digest, err := patch.CheckVerifiedBundleTargetIdentityWithPolicy(request.BundlePath, host, protected)
 	if err != nil {
 		return empty, fmt.Errorf("verify bundle and target: %w", err)
 	}

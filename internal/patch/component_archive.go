@@ -41,6 +41,10 @@ func BuildComponentArchive(
 
 // BuildComponentArchiveForTarget binds an explicit OS/architecture to a component.
 func BuildComponentArchiveForTarget(plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target) error {
+	return buildComponentArchive(plan, outputPath, target, nil)
+}
+
+func buildComponentArchive(plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target, extra []string) error {
 	if target != nil {
 		if err := target.Validate(); err != nil {
 			return err
@@ -59,7 +63,7 @@ func BuildComponentArchiveForTarget(plan ComponentRepositoryPlan, outputPath str
 		return fmt.Errorf("component versions are required")
 	}
 
-	changes, err := GetComponentChanges(plan)
+	changes, err := getComponentChanges(plan, extra)
 	if err != nil {
 		return fmt.Errorf("read component changes: %w", err)
 	}
@@ -129,7 +133,7 @@ func BuildComponentArchiveForTarget(plan ComponentRepositoryPlan, outputPath str
 		manifest.Files[len(manifest.Files)-1].Mode = uint32(blob.mode)
 	}
 
-	if err := ValidatePatchManifest(manifest); err != nil {
+	if err := ValidateProtectedManifest(manifest, extra); err != nil {
 		return fmt.Errorf("invalid component manifest: %w", err)
 	}
 

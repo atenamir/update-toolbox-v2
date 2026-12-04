@@ -20,15 +20,17 @@ func newCreateCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var target *runtimeconfig.Target
+			var manifest patch.PatchManifest
+			var err error
 			if configPath != "" || os.Getenv("TOOLBOX_CONFIG") != "" {
-				c, err := runtimeconfig.Load(configPath)
-				if err != nil {
-					return err
+				cfg, loadErr := runtimeconfig.Load(configPath)
+				if loadErr != nil {
+					return loadErr
 				}
-				target = &c.Target
+				manifest, err = patch.CreatePatchWithConfig(args[0], repoPath, outputPath, cfg)
+			} else {
+				manifest, err = patch.CreatePatch(args[0], repoPath, outputPath)
 			}
-			manifest, err := patch.CreatePatchForTarget(args[0], repoPath, outputPath, target)
 			if err != nil {
 				return err
 			}

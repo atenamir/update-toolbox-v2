@@ -18,6 +18,17 @@ func CreatePatch(
 // CreatePatchForTarget binds a target OS and architecture into the archive manifest.
 // A nil target keeps legacy lab-only patch generation compatible.
 func CreatePatchForTarget(manifestPath, repoPath, outputPath string, target *runtimeconfig.Target) (PatchManifest, error) {
+	return createPatchForTarget(manifestPath, repoPath, outputPath, target, nil)
+}
+
+func CreatePatchWithConfig(manifestPath, repoPath, outputPath string, cfg runtimeconfig.Config) (PatchManifest, error) {
+	if err := cfg.Validate(); err != nil {
+		return PatchManifest{}, err
+	}
+	return createPatchForTarget(manifestPath, repoPath, outputPath, &cfg.Target, cfg.AllProtectedPaths())
+}
+
+func createPatchForTarget(manifestPath, repoPath, outputPath string, target *runtimeconfig.Target, extra []string) (PatchManifest, error) {
 	if target != nil {
 		if err := target.Validate(); err != nil {
 			return PatchManifest{}, err
@@ -54,7 +65,7 @@ func CreatePatchForTarget(manifestPath, repoPath, outputPath string, target *run
 	// Never read protected customer configuration into a generated patch.
 	filtered := changedFiles[:0]
 	for _, file := range changedFiles {
-		if !protectedPatchPath(file.Path) {
+		if !configuredProtectedPath(file.Path, extra) {
 			filtered = append(filtered, file)
 		}
 	}

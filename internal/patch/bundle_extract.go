@@ -25,6 +25,10 @@ const (
 func ExtractVerifiedMultiComponentPackage(
 	bundlePath, destinationDir string,
 ) (BundleManifest, error) {
+	return ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir, nil)
+}
+
+func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir string, protected map[string][]string) (BundleManifest, error) {
 	var empty BundleManifest
 
 	if strings.TrimSpace(bundlePath) == "" ||
@@ -264,6 +268,9 @@ func ExtractVerifiedMultiComponentPackage(
 			)
 		}
 
+		if err := ValidateProtectedManifest(inner, protected[component.Name]); err != nil {
+			return empty, fmt.Errorf("component %q: %w", component.Name, err)
+		}
 		if !bundleAndComponentTargetEqual(manifest.Target, inner.Target) {
 			return empty, fmt.Errorf("component target differs from bundle for %q", component.Name)
 		}

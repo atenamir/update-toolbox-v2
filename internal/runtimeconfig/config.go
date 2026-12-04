@@ -31,6 +31,7 @@ type Config struct {
 	Commands     map[string]Command          `json:"commands,omitempty"`
 	Workflows    map[string][]string         `json:"workflows,omitempty"`
 	Services     map[string]ServiceInventory `json:"services,omitempty"`
+	ProtectedPaths map[string][]string `json:"protected_paths,omitempty"`
 }
 
 type Target struct {
@@ -269,6 +270,9 @@ func (c Config) Validate() error {
 				return fmt.Errorf("workflow %q references undefined command %q", component, name)
 			}
 		}
+	}
+	if err := c.validateProtectedPaths(); err != nil {
+		return err
 	}
 	if err := c.validateServiceInventory(); err != nil {
 		return err

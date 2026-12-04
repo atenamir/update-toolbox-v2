@@ -58,7 +58,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		return zero, err
 	}
 	artifactDir := filepath.Join(dir, "artifact")
-	manifest, err := patch.ExtractVerifiedMultiComponentPackage(snapshot, artifactDir)
+	manifest, err := patch.ExtractVerifiedMultiComponentPackageWithPolicy(snapshot, artifactDir, cfg.ProtectedPaths)
 	if err != nil {
 		return zero, err
 	}
@@ -66,7 +66,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	for _, part := range manifest.Components {
 		request.VersionFiles[part.Name] = cfg.VersionFiles[part.Name]
 	}
-	preflight, err := s.Preflight(ctx, request)
+	preflight, err := s.preflight(ctx, request, cfg.ProtectedPaths)
 	if err != nil {
 		return zero, err
 	}
@@ -76,7 +76,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	runner := &stagingRunner{
 		service: s, request: request, digest: preflight.ArtifactSHA256,
 		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},
-		workspace: dir,
+		workspace: dir, protectedPaths: cfg.ProtectedPaths,
 	}
 	plan := orchestrator.ExecutionPlan{FromVersion: manifest.FromVersion, ToVersion: manifest.ToVersion}
 	add := func(component string, action orchestrator.Action, name string) {
@@ -168,6 +168,7 @@ type stagingRunner struct {
 	backedUp              []string
 	mutationStarted       bool
 	trafficReleaseStarted bool
+	protectedPaths map[string][]string
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
@@ -194,7 +195,7 @@ func (r *stagingRunner) BindOperation(id string) error {
 
 func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
 	if step.Action == orchestrator.ActionPreflight {
-		current, err := r.service.Preflight(ctx, r.request)
+		current, err := r.service.preflight(ctx, r.request, r.protectedPaths)
 		if err != nil {
 			return err
 		}

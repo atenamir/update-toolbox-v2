@@ -25,12 +25,16 @@ func ReadVerifiedBundleManifest(bundlePath string) (BundleManifest, error) {
 
 // ReadVerifiedBundleIdentity returns the manifest and SHA256 of the same verified private snapshot.
 func ReadVerifiedBundleIdentity(bundlePath string) (BundleManifest, string, error) {
+	return readVerifiedBundleIdentityWithPolicy(bundlePath, nil)
+}
+
+func readVerifiedBundleIdentityWithPolicy(bundlePath string, protected map[string][]string) (BundleManifest, string, error) {
 	snapshot, cleanup, err := CaptureBundleSnapshot(bundlePath)
 	if err != nil {
 		return BundleManifest{}, "", err
 	}
 	defer cleanup()
-	return readBundleIdentity(snapshot)
+	return readBundleIdentityWithPolicy(snapshot, protected)
 }
 
 // CaptureBundleSnapshot gives the caller a private, bounded artifact copy.
@@ -55,7 +59,11 @@ func CaptureBundleSnapshotIn(parent, bundlePath string) (string, func(), error) 
 }
 
 func readBundleIdentity(snapshot string) (BundleManifest, string, error) {
-	if err := VerifyMultiComponentPackage(snapshot); err != nil {
+	return readBundleIdentityWithPolicy(snapshot, nil)
+}
+
+func readBundleIdentityWithPolicy(snapshot string, protected map[string][]string) (BundleManifest, string, error) {
+	if err := VerifyMultiComponentPackageWithPolicy(snapshot, protected); err != nil {
 		return BundleManifest{}, "", fmt.Errorf("verify bundle snapshot: %w", err)
 	}
 	file, err := os.Open(snapshot)
@@ -99,7 +107,11 @@ func CheckVerifiedBundleTarget(bundlePath string, host runtimeconfig.Host) (Bund
 
 // CheckVerifiedBundleTargetIdentity binds target validation to the verified snapshot digest.
 func CheckVerifiedBundleTargetIdentity(bundlePath string, host runtimeconfig.Host) (BundleManifest, string, error) {
-	bundle, digest, err := ReadVerifiedBundleIdentity(bundlePath)
+	return CheckVerifiedBundleTargetIdentityWithPolicy(bundlePath, host, nil)
+}
+
+func CheckVerifiedBundleTargetIdentityWithPolicy(bundlePath string, host runtimeconfig.Host, protected map[string][]string) (BundleManifest, string, error) {
+	bundle, digest, err := readVerifiedBundleIdentityWithPolicy(bundlePath, protected)
 	if err != nil {
 		return BundleManifest{}, "", err
 	}
