@@ -88,13 +88,16 @@ func ExecuteVerifiedPlan(
 	if err != nil {
 		return zero, err
 	}
-	if err := journal.Save(lock, id, manager.Snapshot()); err != nil {
-		return zero, err
-	}
+	// Persist the recovery plan before publishing the pending journal.
+	// Neither step may invoke external commands. If journal.Save returns
+	// an error after rename, keep the bound workspace for reconciliation.
 	if binder, ok := runner.(OperationBinder); ok {
 		if err := binder.BindOperation(id); err != nil {
-			return Result{OperationID: id, State: manager.Snapshot()}, fmt.Errorf("bind operation artifacts: %w", err)
+			return zero, fmt.Errorf("bind operation artifacts: %w", err)
 		}
+	}
+	if err := journal.Save(lock, id, manager.Snapshot()); err != nil {
+		return Result{OperationID: id, State: manager.Snapshot()}, err
 	}
 	if recovery, ok := runner.(FailureHandler); ok {
 		defer func() {

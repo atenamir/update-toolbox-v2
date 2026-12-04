@@ -148,3 +148,26 @@ func TestCompensationRunsBeforeUnlockAndBindsOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type failingBinder struct {
+	fakeRunner
+}
+
+func (r *failingBinder) BindOperation(string) error {
+	return errors.New("recovery plan publication failed")
+}
+
+func TestBindingFailureDoesNotPublishJournalOrExecuteSteps(t *testing.T) {
+	j := journal(t)
+	r := &failingBinder{}
+	result, err := ExecuteVerifiedPlan(context.Background(), j, plan(), r)
+	if err == nil || result.OperationID != "" || len(r.steps) != 0 {
+		t.Fatalf("binding failure not fail-closed: %+v %v", result, err)
+	}
+	if _, _, err := j.Load(); !os.IsNotExist(err) {
+		t.Fatalf("journal published without recovery plan: %v", err)
+	}
+	if _, err := ExecuteVerifiedPlan(context.Background(), j, plan(), &fakeRunner{}); err != nil {
+		t.Fatalf("binding failure blocked next safe run: %v", err)
+	}
+}

@@ -77,8 +77,21 @@ func readLockOwner(file *os.File) (lockOwner, error) {
 // independently ensure all external commands and remote mutations have stopped.
 // Legacy locks lacking owner metadata are intentionally not cleared.
 func (j *Journal) ClearStaleLock(expectedID string) error {
-	if j == nil || !validOperationID(expectedID) {
-		return errors.New("journal and exact operation ID required")
+	if !validOperationID(expectedID) {
+		return errors.New("exact operation ID required")
+	}
+	return j.clearDeadLock(expectedID, false)
+}
+
+// ClearOrphanedLock handles a crash before journal publication. It refuses
+// any existing or unreadable journal and still requires a dead verified owner.
+func (j *Journal) ClearOrphanedLock() error {
+	return j.clearDeadLock("", true)
+}
+
+func (j *Journal) clearDeadLock(expectedID string, orphan bool) error {
+	if j == nil {
+		return errors.New("journal required")
 	}
 	path := filepath.Join(j.dir, "operation.lock")
 	info, err := os.Lstat(path)
@@ -122,12 +135,20 @@ func (j *Journal) ClearStaleLock(expectedID string) error {
 			return fmt.Errorf("cannot establish lock owner death: %w", err)
 		}
 	}
-	id, _, err := j.Load()
-	if err != nil {
-		return err
-	}
-	if id != expectedID {
-		return errors.New("operation ID does not match stale lock journal")
+	if orphan {
+		// Check the pathname itself; Load errors caused by malformed or
+		// inaccessible state must never be treated as absence.
+		if _, err := os.Lstat(filepath.Join(j.dir, "state.json")); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("orphaned lock clearance requires absent journal")
+		}
+	} else {
+		id, _, err := j.Load()
+		if err != nil {
+			return err
+		}
+		if id != expectedID {
+			return errors.New("operation ID does not match stale lock journal")
+		}
 	}
 	current, err := os.Lstat(path)
 	if err != nil {

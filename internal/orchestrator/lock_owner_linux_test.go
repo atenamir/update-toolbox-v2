@@ -70,3 +70,45 @@ func TestClearStaleLockRefusesLegacyMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestClearOrphanedLockRequiresDeadOwnerAndAbsentJournal(t *testing.T) {
+	j := newLabJournal(t)
+	lock, err := j.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ClearOrphanedLock(); err == nil {
+		t.Fatal("live owner cleared without journal")
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(lockOwner{PID: os.Getpid(), BootID: "previous-boot-fixture", StartTime: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(j.dir, "operation.lock")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(j.dir, "state.json")
+	if err := os.WriteFile(state, []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ClearOrphanedLock(); err == nil {
+		t.Fatal("corrupt journal treated as absent")
+	}
+	if err := os.Remove(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ClearOrphanedLock(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := j.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Release(); err != nil {
+		t.Fatal(err)
+	}
+}

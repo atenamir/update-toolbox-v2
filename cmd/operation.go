@@ -112,5 +112,30 @@ func newOperationCmd() *cobra.Command {
 	}
 	unlock.Flags().BoolVar(&offline, "ack-offline", false, "Confirm external processes and remote mutations are stopped")
 	root.AddCommand(unlock)
+	var orphanOffline bool
+	orphan := &cobra.Command{
+		Use:   "clear-orphaned-lock",
+		Short: "Clear a verified dead-owner lock when no journal was published",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !orphanOffline {
+				return errors.New("--ack-offline required: independently verify all external commands have stopped")
+			}
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
+				return err
+			}
+			if !cfg.StagingExecution {
+				return errors.New("explicit staging configuration required")
+			}
+			journal, err := orchestrator.OpenJournal(cfg.StateDir)
+			if err != nil {
+				return err
+			}
+			return journal.ClearOrphanedLock()
+		},
+	}
+	orphan.Flags().BoolVar(&orphanOffline, "ack-offline", false, "Confirm all external processes have stopped")
+	root.AddCommand(orphan)
 	return root
 }
