@@ -159,7 +159,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 }
 
 type componentArchiveIdentity struct {
-	path string
+	path   string
 	digest string
 }
 
@@ -175,8 +175,8 @@ type stagingRunner struct {
 	backedUp              []string
 	mutationStarted       bool
 	trafficReleaseStarted bool
-	protectedPaths map[string][]string
-	archives map[string]componentArchiveIdentity
+	protectedPaths        map[string][]string
+	archives              map[string]componentArchiveIdentity
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
