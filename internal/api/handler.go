@@ -33,14 +33,16 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 
 // NewHandlerWithMutationToken keeps observation and mutation privileges separate.
 func NewHandlerWithMutationToken(service application.Service, token, mutationToken string, cfg *runtimeconfig.Config) (http.Handler, error) {
-	return NewHandlerWithContext(context.Background(),service,token,mutationToken,cfg)
+	return NewHandlerWithContext(context.Background(), service, token, mutationToken, cfg)
 }
 
 // NewHandlerWithContext binds accepted asynchronous platform jobs to the
 // server lifetime, not the initiating HTTP request.
 func NewHandlerWithContext(host context.Context, service application.Service, token, mutationToken string, cfg *runtimeconfig.Config) (http.Handler, error) {
-	if host==nil {return nil,errors.New("server context required")}
-	jobs:=&platformJobs{}
+	if host == nil {
+		return nil, errors.New("server context required")
+	}
+	jobs := &platformJobs{}
 	if cfg != nil && cfg.StagingExecution && (len(mutationToken) < 24 || mutationToken == token) {
 		return nil, errors.New("staging API requires a distinct mutation token of at least 24 characters")
 	}
@@ -74,14 +76,16 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 	}
 	var activeMu sync.Mutex
 	var activeCancel context.CancelFunc
-	setCancel:=func(cancel context.CancelFunc){
+	setCancel := func(cancel context.CancelFunc) {
 		activeMu.Lock()
 		defer activeMu.Unlock()
-		activeCancel=cancel
+		activeCancel = cancel
 	}
-	mux.HandleFunc("GET /ping",func(w http.ResponseWriter,r *http.Request){
-		if !authenticate(w,r){return}
-		_,_=w.Write([]byte("pong"))
+	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, r *http.Request) {
+		if !authenticate(w, r) {
+			return
+		}
+		_, _ = w.Write([]byte("pong"))
 	})
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if !authenticate(w, r) {
@@ -143,8 +147,8 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 			return nil, fmt.Errorf("invalid API workflow configuration: %w", err)
 		}
 		if cfg.StagingExecution {
-			if cfg.RequireBundleSignature && cfg.BundlePublicKey!="" && cfg.BundleRoot!="" && cfg.StateDir!="" {
-				registerPlatformRoutes(mux,host,service,*cfg,jobs,authenticate,func(w http.ResponseWriter,r *http.Request)bool{return authenticateToken(w,r,mutationToken)},admit,func(){<-heavy},setCancel)
+			if cfg.RequireBundleSignature && cfg.BundlePublicKey != "" && cfg.BundleRoot != "" && cfg.StateDir != "" {
+				registerPlatformRoutes(mux, host, service, *cfg, jobs, authenticate, func(w http.ResponseWriter, r *http.Request) bool { return authenticateToken(w, r, mutationToken) }, admit, func() { <-heavy }, setCancel)
 			}
 			if cfg.Organization != nil {
 				registerOrganization(mux, *cfg, func(w http.ResponseWriter, r *http.Request) bool { return authenticateToken(w, r, mutationToken) }, admit, func() { <-heavy })
@@ -212,8 +216,8 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 				// Cancellation is a request, never proof that remote writers stopped.
 				w.WriteHeader(http.StatusAccepted)
 			}
-			mux.HandleFunc("POST /v1/operations/stop",stop)
-			mux.HandleFunc("POST /stop",stop)
+			mux.HandleFunc("POST /v1/operations/stop", stop)
+			mux.HandleFunc("POST /stop", stop)
 		}
 		mux.HandleFunc("GET /v1/operations/current", func(w http.ResponseWriter, r *http.Request) {
 			if !authenticate(w, r) {
@@ -291,7 +295,7 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 			_ = json.NewEncoder(w).Encode(result)
 		})
 	}
-	return &managedHandler{Handler:mux,jobs:jobs}, nil
+	return &managedHandler{Handler: mux, jobs: jobs}, nil
 }
 
 // writeStagingUpdateResponse preserves the operation ID on failure without

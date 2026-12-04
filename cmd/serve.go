@@ -19,10 +19,10 @@ import (
 func newServeCmd() *cobra.Command {
 	var listen, configPath string
 	cmd := &cobra.Command{
-		Use:   "serve",
+		Use:     "serve",
 		Aliases: []string{"server"},
-		Short: "Run the authenticated local HTTP API",
-		Args:  cobra.NoArgs,
+		Short:   "Run the authenticated local HTTP API",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("listen") {
 				if value, ok := os.LookupEnv("TOOLBOX_API_LISTEN"); ok {
@@ -79,9 +79,9 @@ func newServeCmd() *cobra.Command {
 			case err := <-done:
 				stopHost()
 				if err == http.ErrServerClosed {
-					err=nil
+					err = nil
 				}
-				return errors.Join(err,shutdownBackground(handler,loaded.StagingExecution))
+				return errors.Join(err, shutdownBackground(handler, loaded.StagingExecution))
 			case <-cmd.Context().Done():
 				shutdownTimeout := 10 * time.Second
 				if loaded.StagingExecution {
@@ -91,8 +91,8 @@ func newServeCmd() *cobra.Command {
 				defer cancel()
 				stopHost()
 				shutdownErr := server.Shutdown(shutdownCtx)
-				if managed,ok:=handler.(interface{WaitBackground(context.Context)error});ok {
-					return errors.Join(shutdownErr,managed.WaitBackground(shutdownCtx))
+				if managed, ok := handler.(interface{ WaitBackground(context.Context) error }); ok {
+					return errors.Join(shutdownErr, managed.WaitBackground(shutdownCtx))
 				}
 				return shutdownErr
 			}
@@ -104,11 +104,13 @@ func newServeCmd() *cobra.Command {
 }
 
 func shutdownBackground(handler http.Handler, staging bool) error {
-	timeout:=10*time.Second
-	if staging {timeout=35*time.Minute}
-	ctx,cancel:=context.WithTimeout(context.Background(),timeout)
+	timeout := 10 * time.Second
+	if staging {
+		timeout = 35 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	if managed,ok:=handler.(interface{WaitBackground(context.Context)error});ok {
+	if managed, ok := handler.(interface{ WaitBackground(context.Context) error }); ok {
 		return managed.WaitBackground(ctx)
 	}
 	return nil
