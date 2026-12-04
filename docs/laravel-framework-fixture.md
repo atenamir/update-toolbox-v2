@@ -1,4 +1,4 @@
-# Real framework acceptance fixture
+# Framework and recovery acceptance boundaries
 
 The original five-component staging matrix uses a deliberately small PHP
 fixture. The additional Laravel job builds PHP 8.3 with Composer and runs
@@ -6,9 +6,39 @@ an actual Laravel 12 framework application against disposable MariaDB.
 It verifies maintenance HTTP isolation, Composer autoload, actual Artisan
 migrations (including failure), cache handling and readiness.
 
-This is not Baadbaan or Technical Risk product acceptance. Framework
-dependencies are resolved during the fixture build; the resolved versions
-are local to that run. It does not establish offline vendor artifact
-support, worker draining, supervisor or real customer deployment parity.
-Keep the Composer fail-closed guard until the signed vendor format and
-its source/target integrity verification are implemented.
+## Offline dependency artifact
+
+The fixture builds a real local Composer package upgrade, signs the prepared
+vendor tree with the Go vendor artifact command, verifies and extracts it
+against the source lockfile, and checks the new dependency and platform
+requirements inside a container with networking disabled. The artifact is
+standalone: it does not yet participate in the multi-component update or its
+rollback transaction. Keep the existing Composer fail-closed guard enabled
+until that integration is implemented and tested. Never treat a prepared
+vendor directory as trusted solely because its installed package metadata
+matches composer.lock; the build environment and signing key must be trusted.
+
+## Recovery
+
+Durable service snapshots bind SQL and storage content to the operation,
+service, source version and database. Publication requires a completion
+marker and synchronized file/directory contents. Recovery verifies the
+approved SQL bytes in a private copy before invoking MariaDB. This primitive
+does not by itself fence application writers, reconcile every database object,
+or prove the identity of a production database server. Use a private trusted
+backup directory, separate from temporary dump storage, and do not expose
+backup credentials in logs or command arguments.
+
+The Linux patch fixture also verifies ownership round trips and file/directory
+transitions. New-file ownership policy and extended filesystem metadata
+remain deployment concerns. The staging journal verifies operation identity
+and recovery-plan checksums, and holds a kernel lock; a real host reboot and
+disk failure acceptance test are still required.
+
+## Acceptance boundary
+
+These are real framework and database tests, not Baadbaan or Technical Risk
+product acceptance. Framework dependencies are resolved during fixture build.
+Product inventory, actual supervisor/worker/scheduler coordination, special
+legacy vendor packages, end-to-end dependency rollback, and real deployment
+parity must be established before removing the staging-only guard.
