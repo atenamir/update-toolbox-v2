@@ -247,18 +247,26 @@ func TestUncertainExternalExecutionBlocksAutomaticCompensation(t *testing.T) {
 }
 
 func TestCompensationStopsAfterFailedRestore(t *testing.T) {
-	if runtime.GOOS != "linux" { t.Skip("Linux durable recovery") }
-	dir:=t.TempDir()
-	marker:=filepath.Join(dir,"unsafe-second-restore")
-	r:=stagingRunner{workspace:dir,mutationStarted:true,entered:[]string{"baadbaan","technical"},backedUp:[]string{"baadbaan","technical"},commands:map[string]workflow.Plan{}}
-	add:=func(name,component,executable string,args ...string) {
-		r.commands[name]=workflow.Plan{Component:component,Steps:[]workflow.Step{{Name:name,Executable:executable,Args:args,TimeoutSeconds:5}}}
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux durable recovery")
 	}
-	add("baadbaan.maintenance-enter","baadbaan","/bin/true")
-	add("technical.maintenance-enter","technical","/bin/true")
-	add("technical.rollback","technical","/bin/false")
-	add("baadbaan.rollback","baadbaan","/usr/bin/touch",marker)
-	if err:=r.RecoverFailure(context.Background());err==nil { t.Fatal("failed compensation accepted") }
-	if _,err:=os.Stat(marker);!os.IsNotExist(err) { t.Fatal("continued restoring other database after failure") }
-	if _,err:=os.Stat(filepath.Join(dir,"recovery-traffic-release"));!os.IsNotExist(err) { t.Fatal("traffic release attempted") }
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "unsafe-second-restore")
+	r := stagingRunner{workspace: dir, mutationStarted: true, entered: []string{"baadbaan", "technical"}, backedUp: []string{"baadbaan", "technical"}, commands: map[string]workflow.Plan{}}
+	add := func(name, component, executable string, args ...string) {
+		r.commands[name] = workflow.Plan{Component: component, Steps: []workflow.Step{{Name: name, Executable: executable, Args: args, TimeoutSeconds: 5}}}
+	}
+	add("baadbaan.maintenance-enter", "baadbaan", "/bin/true")
+	add("technical.maintenance-enter", "technical", "/bin/true")
+	add("technical.rollback", "technical", "/bin/false")
+	add("baadbaan.rollback", "baadbaan", "/usr/bin/touch", marker)
+	if err := r.RecoverFailure(context.Background()); err == nil {
+		t.Fatal("failed compensation accepted")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("continued restoring other database after failure")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "recovery-traffic-release")); !os.IsNotExist(err) {
+		t.Fatal("traffic release attempted")
+	}
 }

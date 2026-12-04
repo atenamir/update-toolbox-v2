@@ -62,7 +62,9 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 		}
 		return zero, fmt.Errorf("%s failed: %w (%s)", label, runErr, message)
 	}
-	if err:=ctx.Err();err!=nil { return zero,err }
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
 	if syncErr != nil {
 		return zero, fmt.Errorf("sync SQL backup: %w", syncErr)
 	}
