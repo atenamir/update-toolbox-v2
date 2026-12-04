@@ -297,19 +297,29 @@ func validateTransitionDirectoryMetadata(manifest PatchManifest, directories []B
 		return fmt.Errorf("too many backup directories")
 	}
 	added, expected := map[string]bool{}, map[string]bool{}
-	for _,file:=range manifest.Files { if file.Status=="A" { added[file.Path]=true } }
-	for _,file:=range manifest.Files {
-		if file.Status!="D" { continue }
+	for _, file := range manifest.Files {
+		if file.Status == "A" {
+			added[file.Path] = true
+		}
+	}
+	for _, file := range manifest.Files {
+		if file.Status != "D" {
+			continue
+		}
 		var parents []string
-		for parent:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(file.Path)));parent!=".";parent=filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
-			parents=append(parents,parent)
+		for parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(file.Path))); parent != "."; parent = filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
+			parents = append(parents, parent)
 			if added[parent] {
-				for _,p:=range parents { expected[p]=true }
+				for _, p := range parents {
+					expected[p] = true
+				}
 				break
 			}
 		}
 	}
-	if len(directories)!=len(expected) { return fmt.Errorf("transition directory metadata count mismatch") }
+	if len(directories) != len(expected) {
+		return fmt.Errorf("transition directory metadata count mismatch")
+	}
 	seen := map[string]bool{}
 	for _, dir := range directories {
 		if !validPatchPath(dir.Path) || dir.Mode > 0777 || seen[dir.Path] || !expected[dir.Path] {

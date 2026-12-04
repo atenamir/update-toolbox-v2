@@ -203,7 +203,9 @@ func checkRecoveryTargets(
 				return fmt.Errorf("hash %q: %w", file.Path, err)
 			}
 
-			if manifest.FormatVersion==2 && runtime.GOOS!="windows" && uint32(info.Mode().Perm())&0100!=targetPatchMode(file)&0100 { return fmt.Errorf("installed executable mode changed since patch: %q",file.Path) }
+			if manifest.FormatVersion == 2 && runtime.GOOS != "windows" && uint32(info.Mode().Perm())&0100 != targetPatchMode(file)&0100 {
+				return fmt.Errorf("installed executable mode changed since patch: %q", file.Path)
+			}
 			if currentHash != file.SHA256 {
 				return fmt.Errorf(
 					"installed file changed since patch: %q",

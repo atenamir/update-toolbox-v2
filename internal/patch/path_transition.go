@@ -18,7 +18,9 @@ type pathTransitionPlan struct {
 
 func planPathTransitions(root *os.Root, files []PatchFile, reverse bool) (pathTransitionPlan, error) {
 	var plan pathTransitionPlan
-	if err:=checkPortablePathAliases(root,files);err!=nil { return plan,err }
+	if err := checkPortablePathAliases(root, files); err != nil {
+		return plan, err
+	}
 	deleted := map[string]bool{}
 	var added []string
 	for _, file := range files {
@@ -159,30 +161,45 @@ func validateManifestPathTrees(files []PatchFile) error {
 // The manifest is portable across filesystems. Refuse an existing sibling
 // whose actual spelling differs only by case instead of silently mutating an
 // alias (Windows) or creating a second ambiguous tree (Linux).
-func checkPortablePathAliases(root *os.Root,files []PatchFile)error {
-	type child struct { name string; directory bool }
-	cache:=map[string]map[string]child{}
-	for _,file:=range files {
-		parent:="."
-		for _,part:=range strings.Split(file.Path,"/") {
-			children,ok:=cache[parent]
+func checkPortablePathAliases(root *os.Root, files []PatchFile) error {
+	type child struct {
+		name      string
+		directory bool
+	}
+	cache := map[string]map[string]child{}
+	for _, file := range files {
+		parent := "."
+		for _, part := range strings.Split(file.Path, "/") {
+			children, ok := cache[parent]
 			if !ok {
-				entries,err:=fs.ReadDir(root.FS(),parent)
-				if err!=nil { return err }
-				if len(entries)>maxBackupSnapshotFiles { return fmt.Errorf("directory entry limit exceeded") }
-				children=map[string]child{}
-				for _,entry:=range entries {
-					key:=strings.ToLower(entry.Name())
-					if _,exists:=children[key];exists { return fmt.Errorf("case-colliding existing directory entries in %q",parent) }
-					children[key]=child{name:entry.Name(),directory:entry.IsDir()}
+				entries, err := fs.ReadDir(root.FS(), parent)
+				if err != nil {
+					return err
 				}
-				cache[parent]=children
+				if len(entries) > maxBackupSnapshotFiles {
+					return fmt.Errorf("directory entry limit exceeded")
+				}
+				children = map[string]child{}
+				for _, entry := range entries {
+					key := strings.ToLower(entry.Name())
+					if _, exists := children[key]; exists {
+						return fmt.Errorf("case-colliding existing directory entries in %q", parent)
+					}
+					children[key] = child{name: entry.Name(), directory: entry.IsDir()}
+				}
+				cache[parent] = children
 			}
-			actual,exists:=children[strings.ToLower(part)]
-			if !exists { break }
-			if actual.name!=part { return fmt.Errorf("existing path case collision: %q and %q",actual.name,part) }
-			if !actual.directory { break }
-			parent=filepath.ToSlash(filepath.Join(filepath.FromSlash(parent),part))
+			actual, exists := children[strings.ToLower(part)]
+			if !exists {
+				break
+			}
+			if actual.name != part {
+				return fmt.Errorf("existing path case collision: %q and %q", actual.name, part)
+			}
+			if !actual.directory {
+				break
+			}
+			parent = filepath.ToSlash(filepath.Join(filepath.FromSlash(parent), part))
 		}
 	}
 	return nil

@@ -17,8 +17,12 @@ import (
 // the exact target and arrange schema reconciliation and post-import health.
 // It deliberately does not drop a database or claim full coordinated rollback.
 func ImportVerifiedDump(ctx context.Context, r Request, backup Result) error {
-	if ctx==nil { return errors.New("context required") }
-	if err:=ctx.Err();err!=nil { return err }
+	if ctx == nil {
+		return errors.New("context required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if backup.Database != r.Database {
 		return errors.New("SQL snapshot does not match approved database identity")
 	}
