@@ -18,6 +18,7 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
+	Organization *OrganizationConfig `json:"organization,omitempty"`
 	StagingNativeServiceBackup bool   `json:"staging_native_service_backup,omitempty"`
 	StagingExecution           bool   `json:"staging_execution,omitempty"`
 	BundlePublicKey            string `json:"bundle_public_key,omitempty"`
@@ -299,7 +300,7 @@ func (c Config) Validate() error {
 	if err := c.validateServiceInventory(); err != nil {
 		return err
 	}
-	return nil
+	return c.validateOrganization()
 }
 
 // Host identifies the machine running the CLI/API; it is not the package target.

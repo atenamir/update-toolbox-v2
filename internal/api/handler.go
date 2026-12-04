@@ -122,6 +122,9 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 			return nil, fmt.Errorf("invalid API workflow configuration: %w", err)
 		}
 		if cfg.StagingExecution {
+			if cfg.Organization != nil {
+				registerOrganization(mux, *cfg, func(w http.ResponseWriter, r *http.Request) bool { return authenticateToken(w, r, mutationToken) }, admit, func() { <-heavy })
+			}
 			mux.HandleFunc("POST /v1/staging/update", func(w http.ResponseWriter, r *http.Request) {
 				if !authenticateToken(w, r, mutationToken) {
 					return
