@@ -70,16 +70,22 @@ func authenticateBundleSnapshot(ctx context.Context, cfg runtimeconfig.Config, o
 
 // authenticateCapturedBundle keeps raw detached signatures compatible while
 // accepting the one-file signed transport used by the platform upload UI.
-func authenticateCapturedBundle(ctx context.Context,cfg runtimeconfig.Config,original,snapshot string)(string,string,error){
-	sealed,err:=patch.IsSealedBundleSnapshot(snapshot)
-	if err!=nil{return "","",err}
-	if !sealed{
-		digest,err:=authenticateBundleSnapshot(ctx,cfg,original,snapshot)
-		return snapshot,digest,err
+func authenticateCapturedBundle(ctx context.Context, cfg runtimeconfig.Config, original, snapshot string) (string, string, error) {
+	sealed, err := patch.IsSealedBundleSnapshot(snapshot)
+	if err != nil {
+		return "", "", err
 	}
-	raw:=filepath.Join(filepath.Dir(snapshot),"authenticated-bundle.tar.gz")
-	digest,err:=patch.UnsealBundleSnapshotContext(ctx,snapshot,raw,cfg.BundlePublicKey)
-	if err!=nil{return "","",err}
-	if err:=os.Remove(snapshot);err!=nil{return "","",err}
-	return raw,digest,nil
+	if !sealed {
+		digest, err := authenticateBundleSnapshot(ctx, cfg, original, snapshot)
+		return snapshot, digest, err
+	}
+	raw := filepath.Join(filepath.Dir(snapshot), "authenticated-bundle.tar.gz")
+	digest, err := patch.UnsealBundleSnapshotContext(ctx, snapshot, raw, cfg.BundlePublicKey)
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.Remove(snapshot); err != nil {
+		return "", "", err
+	}
+	return raw, digest, nil
 }

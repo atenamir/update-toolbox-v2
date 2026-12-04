@@ -143,8 +143,8 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	if err := patch.BuildMultiComponentPackageForTarget(releases, map[string]string{"baadbaan": repo}, bundle, &cfg.Target); err != nil {
 		t.Fatal(err)
 	}
-	sealed := filepath.Join(root,"release.utbx")
-	if err:=patch.SealBundleContext(context.Background(),bundle,sealed,priv.Seed());err!=nil{
+	sealed := filepath.Join(root, "release.utbx")
+	if err := patch.SealBundleContext(context.Background(), bundle, sealed, priv.Seed()); err != nil {
 		t.Fatal(err)
 	}
 	versionFile := filepath.Join(root, "version.txt")
