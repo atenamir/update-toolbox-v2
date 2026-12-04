@@ -82,16 +82,28 @@ func newBundleSignatureVerifyCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			snapshot, cleanup, err := patch.CaptureBundleSnapshot(args[0])
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			defer cleanup()
 			digest, err := patch.HashBundleSnapshot(cmd.Context(), snapshot)
-			if err != nil { return err }
-			signature, err := patch.ReadSignature(args[0]+".sig")
-			if err != nil { return err }
-			if err := patch.VerifyBundleSignature(digest, public, signature); err != nil { return err }
+			if err != nil {
+				return err
+			}
+			signature, err := patch.ReadSignature(args[0] + ".sig")
+			if err != nil {
+				return err
+			}
+			if err := patch.VerifyBundleSignature(digest, public, signature); err != nil {
+				return err
+			}
 			_, verifiedDigest, err := patch.ReadVerifiedBundleIdentity(snapshot)
-			if err != nil { return err }
-			if verifiedDigest != digest { return errors.New("authenticated bundle identity changed") }
+			if err != nil {
+				return err
+			}
+			if verifiedDigest != digest {
+				return errors.New("authenticated bundle identity changed")
+			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Bundle signature verified")
 			return err
 		},

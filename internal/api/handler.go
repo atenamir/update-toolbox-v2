@@ -80,7 +80,9 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 		if !authenticate(w, r) {
 			return
 		}
-		if !admit(w) { return }
+		if !admit(w) {
+			return
+		}
 		defer func() { <-heavy }()
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		defer r.Body.Close()
@@ -124,7 +126,9 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 				if !authenticateToken(w, r, mutationToken) {
 					return
 				}
-				if !admit(w) { return }
+				if !admit(w) {
+					return
+				}
 				defer func() { <-heavy }()
 				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 				defer r.Body.Close()
@@ -173,7 +177,9 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 				_ = json.NewEncoder(w).Encode(result.Result)
 			})
 			mux.HandleFunc("POST /v1/operations/stop", func(w http.ResponseWriter, r *http.Request) {
-				if !authenticateToken(w, r, mutationToken) { return }
+				if !authenticateToken(w, r, mutationToken) {
+					return
+				}
 				activeMu.Lock()
 				defer activeMu.Unlock()
 				if activeCancel == nil {
@@ -221,7 +227,9 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 			if !authenticate(w, r) {
 				return
 			}
-			if !admit(w) { return }
+			if !admit(w) {
+				return
+			}
 			defer func() { <-heavy }()
 			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 			defer r.Body.Close()

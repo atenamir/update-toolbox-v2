@@ -83,7 +83,9 @@ func copyScopedFile(root *os.Root, name, target string, limit int64) error {
 }
 
 func copyScopedFileContext(ctx context.Context, root *os.Root, name, target string, limit int64) error {
-	if err := ctx.Err(); err != nil { return err }
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	info, err := root.Lstat(name)
 	if err != nil {
 		return err
@@ -107,7 +109,7 @@ func copyScopedFileContext(ctx context.Context, root *os.Root, name, target stri
 	if err != nil {
 		return err
 	}
-	n, copyErr := io.Copy(dst, io.LimitReader(scopedReader{ctx:ctx, reader:src}, info.Size()+1))
+	n, copyErr := io.Copy(dst, io.LimitReader(scopedReader{ctx: ctx, reader: src}, info.Size()+1))
 	after, statErr := src.Stat()
 	closeErr := dst.Close()
 	if copyErr != nil {
@@ -116,15 +118,23 @@ func copyScopedFileContext(ctx context.Context, root *os.Root, name, target stri
 	if closeErr != nil {
 		return closeErr
 	}
-	if statErr != nil { return statErr }
-	if n != info.Size() || after.Size()!=opened.Size() || !after.ModTime().Equal(opened.ModTime()) {
+	if statErr != nil {
+		return statErr
+	}
+	if n != info.Size() || after.Size() != opened.Size() || !after.ModTime().Equal(opened.ModTime()) {
 		return fmt.Errorf("scoped input size changed")
 	}
 	return nil
 }
 
-type scopedReader struct { ctx context.Context; reader io.Reader }
-func (r scopedReader) Read(p []byte)(int,error) {
-	if err:=r.ctx.Err();err!=nil { return 0,err }
+type scopedReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r scopedReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
 	return r.reader.Read(p)
 }

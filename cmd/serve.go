@@ -61,7 +61,7 @@ func newServeCmd() *cobra.Command {
 			}
 			server := &http.Server{
 				Handler:           handler,
-				BaseContext: func(net.Listener) context.Context { return cmd.Context() },
+				BaseContext:       func(net.Listener) context.Context { return cmd.Context() },
 				ReadHeaderTimeout: 5 * time.Second,
 				ReadTimeout:       15 * time.Second,
 				WriteTimeout:      45 * time.Second,
@@ -77,8 +77,10 @@ func newServeCmd() *cobra.Command {
 				}
 				return err
 			case <-cmd.Context().Done():
-				shutdownTimeout := 10*time.Second
-				if loaded.StagingExecution { shutdownTimeout = 35*time.Minute }
+				shutdownTimeout := 10 * time.Second
+				if loaded.StagingExecution {
+					shutdownTimeout = 35 * time.Minute
+				}
 				shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 				defer cancel()
 				if err := server.Shutdown(shutdownCtx); err != nil {
