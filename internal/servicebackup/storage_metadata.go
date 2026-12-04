@@ -28,9 +28,13 @@ func captureMetadata(info os.FileInfo) *storageMetadata {
 }
 
 func requirePrivateSnapshot(info os.FileInfo) error {
-	if !info.IsDir() || info.Mode().Perm()&0077!=0 { return errors.New("operation snapshot directory must be private") }
-	uid,_:=storageOwner(info)
-	if uid==nil || *uid!=uint32(os.Geteuid()) { return errors.New("operation snapshot directory must belong to the operator") }
+	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("operation snapshot directory must be private")
+	}
+	uid, _ := storageOwner(info)
+	if uid == nil || *uid != uint32(os.Geteuid()) {
+		return errors.New("operation snapshot directory must belong to the operator")
+	}
 	return nil
 }
 
@@ -66,7 +70,9 @@ func validateStorageMetadata(m Manifest) error {
 		if err != nil || filepath.ToSlash(local) != dir.Path || (dir.Path != "storage/app" && !strings.HasPrefix(dir.Path, "storage/app/")) || dirs[dir.Path] {
 			return errors.New("invalid storage directory metadata path")
 		}
-		if dir.Path!="storage/app" && excluded(m.Service,strings.TrimPrefix(dir.Path,"storage/app/")) { return errors.New("excluded storage directory in snapshot metadata") }
+		if dir.Path != "storage/app" && excluded(m.Service, strings.TrimPrefix(dir.Path, "storage/app/")) {
+			return errors.New("excluded storage directory in snapshot metadata")
+		}
 		if err := dir.Metadata.validate(); err != nil {
 			return err
 		}
@@ -150,9 +156,11 @@ func restoreDirectoryMetadata(root *os.Root, directories []storageDirectory) err
 	return nil
 }
 
-func sameStorageOwner(a,b os.FileInfo)bool {
-	u1,g1:=storageOwner(a)
-	u2,g2:=storageOwner(b)
-	if u1==nil || u2==nil || g1==nil || g2==nil { return u1==nil && u2==nil && g1==nil && g2==nil }
-	return *u1==*u2 && *g1==*g2
+func sameStorageOwner(a, b os.FileInfo) bool {
+	u1, g1 := storageOwner(a)
+	u2, g2 := storageOwner(b)
+	if u1 == nil || u2 == nil || g1 == nil || g2 == nil {
+		return u1 == nil && u2 == nil && g1 == nil && g2 == nil
+	}
+	return *u1 == *u2 && *g1 == *g2
 }

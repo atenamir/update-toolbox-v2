@@ -65,7 +65,9 @@ func CreateDurable(ctx context.Context, r Request, parent, operationID, sourceVe
 	if err != nil {
 		return "", err
 	}
-	if err:=requirePrivateSnapshot(info);err!=nil { return "",err }
+	if err := requirePrivateSnapshot(info); err != nil {
+		return "", err
+	}
 	if !allowedService(r.Service) {
 		return "", errors.New("invalid backup component")
 	}
