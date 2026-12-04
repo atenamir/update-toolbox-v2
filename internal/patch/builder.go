@@ -60,6 +60,10 @@ func ValidateChangedFiles(files []ChangedFile) error {
 			return fmt.Errorf("reserved patch path %q", file.Path)
 		}
 
+		if err := requireSupportedDependencyChange(file.Path); err != nil {
+			return err
+		}
+
 		if protectedPatchPath(file.Path) {
 			return fmt.Errorf("protected patch path %q", file.Path)
 		}

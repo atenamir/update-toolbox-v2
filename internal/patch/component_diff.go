@@ -118,6 +118,10 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 		}
 		seen[path] = true
 
+		if err := requireSupportedDependencyChange(path); err != nil {
+			return nil, err
+		}
+
 		change := ComponentFileChange{
 			Path:   path,
 			Status: status,
