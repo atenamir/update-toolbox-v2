@@ -64,11 +64,15 @@ func RestoreStorageToCopy(ctx context.Context, backupDir string) (string, error)
 		if copied.SHA256 != entry.SHA256 || copied.Size != entry.Size {
 			return "", fmt.Errorf("file changed while restoring %q", entry.Path)
 		}
-		if entry.Metadata!=nil {
-			if err:=restoreMetadata(dest,relative,*entry.Metadata);err!=nil { return "",err }
+		if entry.Metadata != nil {
+			if err := restoreMetadata(dest, relative, *entry.Metadata); err != nil {
+				return "", err
+			}
 		}
 	}
-	if err:=restoreDirectoryMetadata(dest,manifest.StorageDirectories);err!=nil { return "",err }
+	if err := restoreDirectoryMetadata(dest, manifest.StorageDirectories); err != nil {
+		return "", err
+	}
 	complete = true
 	return filepath.Join(destDir, "storage", "app"), nil
 }

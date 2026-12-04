@@ -26,19 +26,19 @@ const (
 )
 
 type Entry struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
+	Path     string           `json:"path"`
+	SHA256   string           `json:"sha256"`
+	Size     int64            `json:"size"`
 	Metadata *storageMetadata `json:"metadata,omitempty"`
 }
 
 type Manifest struct {
-	FormatVersion     int                 `json:"format_version"`
-	Service           string              `json:"service"`
-	Files             []Entry             `json:"files"`
-	Identity          *SnapshotIdentity   `json:"identity,omitempty"`
-	DatabaseInventory *dbbackup.Inventory `json:"database_inventory,omitempty"`
-	StorageDirectories []storageDirectory `json:"storage_directories,omitempty"`
+	FormatVersion      int                 `json:"format_version"`
+	Service            string              `json:"service"`
+	Files              []Entry             `json:"files"`
+	Identity           *SnapshotIdentity   `json:"identity,omitempty"`
+	DatabaseInventory  *dbbackup.Inventory `json:"database_inventory,omitempty"`
+	StorageDirectories []storageDirectory  `json:"storage_directories,omitempty"`
 }
 
 type Request struct {
@@ -227,7 +227,9 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 			return err
 		}
 		if rel == "." {
-			if identity != nil { directories=append(directories,storageDirectory{Path:"storage/app",Metadata:*captureMetadata(st)}) }
+			if identity != nil {
+				directories = append(directories, storageDirectory{Path: "storage/app", Metadata: *captureMetadata(st)})
+			}
 			return nil
 		}
 		if !filepath.IsLocal(rel) {
@@ -248,8 +250,10 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		}
 		if info.IsDir() {
 			if identity != nil {
-				if len(directories)>=maxFiles { return errors.New("too many storage directories") }
-				directories=append(directories,storageDirectory{Path:filepath.ToSlash(filepath.Join("storage","app",rel)),Metadata:*captureMetadata(info)})
+				if len(directories) >= maxFiles {
+					return errors.New("too many storage directories")
+				}
+				directories = append(directories, storageDirectory{Path: filepath.ToSlash(filepath.Join("storage", "app", rel)), Metadata: *captureMetadata(info)})
 			}
 			return nil
 		}
@@ -268,7 +272,9 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		if entry.Size != info.Size() {
 			return errors.New("storage size changed before snapshot")
 		}
-		if identity == nil { entry.Metadata = nil }
+		if identity == nil {
+			entry.Metadata = nil
+		}
 		total += entry.Size
 		entries = append(entries, entry)
 		return nil
@@ -277,7 +283,7 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		return "", err
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	manifest := Manifest{FormatVersion: 1, Service: r.Service, Files: entries, Identity: identity, DatabaseInventory: r.DatabaseInventory, StorageDirectories:directories}
+	manifest := Manifest{FormatVersion: 1, Service: r.Service, Files: entries, Identity: identity, DatabaseInventory: r.DatabaseInventory, StorageDirectories: directories}
 	if identity != nil {
 		manifest.FormatVersion = 2
 	}
@@ -385,7 +391,9 @@ func Verify(dir string) (Manifest, error) {
 	if !allowedService(manifest.Service) || len(manifest.Files) == 0 || len(manifest.Files) > maxFiles {
 		return zero, errors.New("invalid service manifest")
 	}
-	if err:=validateStorageMetadata(manifest);err!=nil { return zero,err }
+	if err := validateStorageMetadata(manifest); err != nil {
+		return zero, err
+	}
 	expected := make(map[string]bool, len(manifest.Files))
 	var total int64
 	for _, entry := range manifest.Files {
