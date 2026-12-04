@@ -100,12 +100,12 @@ func Run(ctx context.Context, plan Plan, onStep func(index int, phase string) er
 		err := command.Run()
 		contextErr := stepCtx.Err()
 		cancel()
-		if err != nil {
+		if err != nil || contextErr != nil {
 			if errors.Is(contextErr, context.DeadlineExceeded) {
-				return fmt.Errorf("command %q timed out: %w", step.Name, errors.Join(err, ErrExternalExecutionUncertain))
+				return fmt.Errorf("command %q timed out: %w", step.Name, errors.Join(err, contextErr, ErrExternalExecutionUncertain))
 			}
 			if contextErr != nil || errors.Is(err, exec.ErrWaitDelay) {
-				return fmt.Errorf("command %q canceled or termination uncertain: %w", step.Name, errors.Join(err, ErrExternalExecutionUncertain))
+				return fmt.Errorf("command %q canceled or termination uncertain: %w", step.Name, errors.Join(err, contextErr, ErrExternalExecutionUncertain))
 			}
 			return fmt.Errorf("command %q failed: %w", step.Name, err)
 		}

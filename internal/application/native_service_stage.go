@@ -72,3 +72,36 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 		return workflow.Run(ctx, plan, nil)
 	}
 }
+
+// verifyCoordinatedNativeSnapshots validates every affected native snapshot
+// before the first destructive action, and again before any compensation.
+// This avoids restoring one database before discovering that another
+// component's snapshot is missing or corrupt. The caller holds the lock
+// and is responsible for fencing writers throughout both checks.
+func (r *stagingRunner) verifyCoordinatedNativeSnapshots(ctx context.Context) error {
+	if r.nativeConfig == nil {
+		return nil
+	}
+	cfg := *r.nativeConfig
+	for _, component := range r.entered {
+		if component != "baadbaan" && component != "technical" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		service, ok := cfg.Services[component]
+		if !ok || r.operationID == "" || r.sources[component] == "" {
+			return errors.New("operation-bound native inventory required")
+		}
+		dir := filepath.Join(cfg.DurableBackupDir, r.operationID+"-"+component)
+		manifest, err := servicebackup.VerifyOperationSnapshot(dir, r.operationID, component, r.sources[component], service.DatabaseName)
+		if err != nil {
+			return fmt.Errorf("coordinated snapshot unavailable for %q: %w", component, err)
+		}
+		if manifest.DatabaseInventory == nil || manifest.DatabaseInventory.SchemaSHA256 == "" {
+			return fmt.Errorf("schema-bound native snapshot required for %q", component)
+		}
+	}
+	return nil
+}

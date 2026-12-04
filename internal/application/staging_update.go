@@ -285,6 +285,11 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		r.entered = append(r.entered, component)
 	}
 	if (step.Action == orchestrator.ActionApply && step.Command != component+".maintenance-exit") || step.Action == orchestrator.ActionDockerDown {
+		if !r.mutationStarted {
+			if err := r.verifyCoordinatedNativeSnapshots(ctx); err != nil {
+				return err
+			}
+		}
 		r.mutationStarted = true
 	}
 	if step.Command == component+".files-apply" {
@@ -359,6 +364,9 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 			if err := r.run(ctx, component+".maintenance-enter"); err != nil {
 				recoveryErr = errors.Join(recoveryErr, err)
 			}
+		}
+		if recoveryErr == nil {
+			recoveryErr = r.verifyCoordinatedNativeSnapshots(ctx)
 		}
 		if recoveryErr == nil {
 			for i := len(r.backedUp) - 1; i >= 0; i-- {
