@@ -146,7 +146,9 @@ func buildComponentArchiveWithComposer(ctx context.Context, plan ComponentReposi
 	}
 
 	if input != nil {
-		if configuredProtectedPath("composer.json",extra) || configuredProtectedPath("composer.lock",extra) || configuredProtectedPath("vendor",extra) { return PatchManifest{},fmt.Errorf("Composer transition intersects protected deployment paths") }
+		if configuredProtectedPath("composer.json", extra) || configuredProtectedPath("composer.lock", extra) || configuredProtectedPath("vendor", extra) {
+			return PatchManifest{}, fmt.Errorf("Composer transition intersects protected deployment paths")
+		}
 		transition, files, vendorBlobs, cleanup, err := prepareVendorTransition(ctx, plan, *input, publicKey)
 		if err != nil {
 			return PatchManifest{}, err
