@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // writeVerifiedDump owns the shared file lifecycle for native and Docker dumps.
@@ -42,7 +44,7 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 		return zero, fmt.Errorf("create SQL output: %w", err)
 	}
 	hash := sha256.New()
-	cmd.Stdout = &boundedDumpWriter{writer: io.MultiWriter(output, hash), remaining: maxSQLDumpBytes}
+	cmd.Stdout = &boundedDumpWriter{writer: io.MultiWriter(output, hash), remaining: maxSQLDumpBytes, directory: directory}
 	var stderr limitedStderr
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = 5 * time.Second
@@ -109,13 +111,23 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 type boundedDumpWriter struct {
 	writer    io.Writer
 	remaining int64
+	directory string
+	checkedBytes int64
 }
 
 func (w *boundedDumpWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > w.remaining {
 		return 0, errors.New("SQL dump exceeds size limit")
 	}
+	if w.directory != "" && int64(len(p)) > w.checkedBytes {
+		budget := max(int64(len(p)), min(w.remaining, int64(4<<20)))
+		if err := runtimeconfig.CheckCopySpace(w.directory, uint64(budget)); err != nil {
+			return 0, err
+		}
+		w.checkedBytes = budget
+	}
 	n, err := w.writer.Write(p)
 	w.remaining -= int64(n)
+	w.checkedBytes -= int64(n)
 	return n, err
 }

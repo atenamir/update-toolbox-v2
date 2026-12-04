@@ -290,11 +290,29 @@ func Install(ctx context.Context, target, candidate, installed, key string, r Re
 
 // Rollback restores only the exact predecessor of the pending installation.
 // A crash before publication is also recoverable (the old binary is live).
+// A legacy build could crash after linking the old executable but before
+// publishing its receipt. Only the exact same inode proves no replacement
+// occurred; a separate or corrupt predecessor remains an offline incident.
+func legacyUnpublished(target string) error {
+	current, err := trustedTarget(target)
+	if err != nil {
+		return err
+	}
+	previous, err := os.Lstat(previousPath(target))
+	if err != nil || !previous.Mode().IsRegular() || !os.SameFile(current, previous) {
+		return errors.New("cannot establish unpublished legacy self-update")
+	}
+	return nil
+}
+
 func Rollback(ctx context.Context, target string) error {
 	if _, err := trustedTarget(target); err != nil {
 		return err
 	}
 	r, err := readReceipt(target)
+	if errors.Is(err, os.ErrNotExist) {
+		return legacyUnpublished(target)
+	}
 	if err != nil {
 		return err
 	}
@@ -341,6 +359,15 @@ func Finalize(ctx context.Context, target string) error {
 		return err
 	}
 	r, err := readReceipt(target)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := legacyUnpublished(target); err != nil {
+			return err
+		}
+		if err := os.Remove(previousPath(target)); err != nil {
+			return err
+		}
+		return syncDir(filepath.Dir(target))
+	}
 	if err != nil {
 		return err
 	}

@@ -387,3 +387,19 @@ func TestNativeBackupRequiresIndependentWriterFence(t *testing.T) {
 		t.Fatal("unsafe compensation accepted")
 	}
 }
+
+func TestEarlyValidationWritesSupportLog(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux support log fixture")
+	}
+	cfg := runtimeconfig.Default()
+	cfg.StateDir = t.TempDir()
+	cfg.LogFile = filepath.Join(cfg.StateDir, "updatetoolbox.log")
+	if _, err := (Service{}).RunStagingUpdate(context.Background(), cfg, "unused"); err == nil {
+		t.Fatal("staging opt-in bypassed")
+	}
+	data, err := os.ReadFile(cfg.LogFile)
+	if err != nil || !strings.Contains(string(data), "Update process failed before execution") {
+		t.Fatalf("early rejection missing from log: %v", err)
+	}
+}

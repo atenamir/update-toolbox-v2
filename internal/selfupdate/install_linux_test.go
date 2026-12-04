@@ -98,3 +98,31 @@ func TestReceiptBeforePredecessorCrashRecovery(t *testing.T) {
 		t.Fatal("old executable changed", err)
 	}
 }
+
+func TestLegacyUnpublishedPredecessorRecovery(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "toolbox")
+	if err := os.WriteFile(target, []byte("unchanged"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previousPath(target), []byte("different inode"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rollback(context.Background(), target); err == nil {
+		t.Fatal("unrelated predecessor accepted")
+	}
+	if err := os.Remove(previousPath(target)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(target, previousPath(target)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rollback(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if err := Finalize(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPending(target); err != nil {
+		t.Fatal(err)
+	}
+}

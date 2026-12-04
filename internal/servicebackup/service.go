@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/dbbackup"
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 const (
@@ -200,6 +201,9 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 	}
 	defer dest.Close()
 	entries := make([]Entry, 0)
+	if err := runtimeconfig.CheckCopySpace(dir, uint64(r.DatabaseDump.Size)); err != nil {
+		return "", err
+	}
 	sql, err := copyHashed(ctx, dump, dest, "database.sql", "database.sql", maxBytes)
 	if err != nil {
 		return "", fmt.Errorf("snapshot database dump: %w", err)
@@ -269,6 +273,9 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		count++
 		if count > maxFiles || info.Size() < 0 || info.Size() > maxBytes-total {
 			return errors.New("service backup limits exceeded")
+		}
+		if err := runtimeconfig.CheckCopySpace(dir, uint64(info.Size())); err != nil {
+			return err
 		}
 		target := filepath.Join("storage", "app", rel)
 		entry, err := copyHashed(ctx, src, dest, rel, target, maxBytes-total)

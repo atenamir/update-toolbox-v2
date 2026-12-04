@@ -82,6 +82,7 @@ func pruneNativeSnapshots(ctx context.Context, cfg runtimeconfig.Config, keep in
 	}
 	seen := map[string]bool{}
 	var eligible []NativePruneCandidate
+	identities := map[string]os.FileInfo{}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -132,14 +133,23 @@ func pruneNativeSnapshots(ctx context.Context, cfg runtimeconfig.Config, keep in
 				return nil, errors.New("missing native snapshot inventory")
 			}
 			name := id + "-" + component
-			if _, err := backupRoot.Lstat(name); errors.Is(err, os.ErrNotExist) {
+			before, err := backupRoot.Lstat(name)
+			if errors.Is(err, os.ErrNotExist) {
 				continue
 			} else if err != nil {
 				return nil, err
 			}
+			if !before.IsDir() {
+				return nil, errors.New("invalid native snapshot directory")
+			}
 			if _, err := servicebackup.VerifyOperationSnapshot(filepath.Join(parent, name), id, component, source, inventory.DatabaseName); err != nil {
 				return nil, fmt.Errorf("native cleanup verification: %w", err)
 			}
+			after, err := backupRoot.Lstat(name)
+			if err != nil || !os.SameFile(before, after) {
+				return nil, errors.New("native snapshot changed during verification")
+			}
+			identities[name] = after
 			eligible = append(eligible, NativePruneCandidate{OperationID: id, Component: component, Snapshot: name, FinishedAt: *finished})
 		}
 	}
@@ -151,7 +161,7 @@ func pruneNativeSnapshots(ctx context.Context, cfg runtimeconfig.Config, keep in
 			// Only the operation-bound directory verified above is removed; the
 			// archive and original recovery metadata remain for audit/reconciliation.
 			info, err := backupRoot.Lstat(candidate.Snapshot)
-			if err != nil || !info.IsDir() {
+			if err != nil || !info.IsDir() || !os.SameFile(info, identities[candidate.Snapshot]) {
 				return result, errors.New("native snapshot changed before deletion")
 			}
 			if err := backupRoot.RemoveAll(candidate.Snapshot); err != nil {

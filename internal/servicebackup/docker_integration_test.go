@@ -87,10 +87,24 @@ func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
 	if sql("SELECT COUNT(*) FROM records;") != "1" {
 		t.Fatal("SQL ran despite rejected inventory")
 	}
-	// Only the fixture operator removes the known disposable migration object.
-	sql("DROP TABLE unexpected_migration;")
-	if err := RestoreDatabaseFromOperation(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0"); err != nil {
+	// The guarded hook must not allow import if an unexpected object remains.
+	if err := RestoreDatabaseWithReconcile(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0", func(context.Context) error { return nil }); err == nil {
+		t.Fatal("no-op schema hook bypassed inventory")
+	}
+	if sql("SELECT COUNT(*) FROM records;") != "1" {
+		t.Fatal("SQL ran despite ineffective reconciliation")
+	}
+	// Only the fixture operator approves removal of this known disposable object.
+	calls := 0
+	if err := RestoreDatabaseWithReconcile(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0", func(context.Context) error {
+		calls++
+		sql("DROP TABLE unexpected_migration;")
+		return nil
+	}); err != nil {
 		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatal("schema reconcile hook not invoked exactly once")
 	}
 	if sql("SELECT COUNT(*) FROM records;") != "2" {
 		t.Fatal("database rows not restored")

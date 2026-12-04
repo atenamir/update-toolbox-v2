@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 const (
@@ -168,6 +170,10 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context, bundlePath
 				component.Name,
 			)
 		}
+	}
+
+	if err := runtimeconfig.CheckCopySpace(stage, uint64(totalSize)+uint64(len(packageData))+uint64(len(manifestData))); err != nil {
+		return empty, err
 	}
 
 	//================== Metadata is written only into our private staging area ======================
