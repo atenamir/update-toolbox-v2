@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // NativeRequest uses local MariaDB Unix socket authentication. It deliberately
@@ -43,7 +45,11 @@ func NativeDump(ctx context.Context, r NativeRequest) (Result, error) {
 		"--user=" + r.Username,
 		"--", r.Database,
 	}
-	cmd := exec.CommandContext(ctx, "mariadb-dump", args...)
+	dump, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_NATIVE_MARIADB_DUMP_BIN", "mariadb-dump")
+	if err != nil {
+		return zero, err
+	}
+	cmd := exec.CommandContext(ctx, dump, args...)
 	// The local Unix socket selects the authenticated OS principal.
 	cmd.Env = filteredNativeEnv(os.Environ())
 	return writeVerifiedDump(ctx, "toolbox-native-dbbackup-*", cmd, "", "native mariadb-dump", r.Database)

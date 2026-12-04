@@ -21,8 +21,9 @@ func newBundleCreateCmd() *cobra.Command {
 		Short: "Create a platform-targeted multi-component update bundle",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(configPath) == "" && os.Getenv("TOOLBOX_CONFIG") == "" {
-				return fmt.Errorf("--config or TOOLBOX_CONFIG is required for customer-targeted bundles")
+			if strings.TrimSpace(configPath) == "" && os.Getenv("TOOLBOX_CONFIG") == "" &&
+				(os.Getenv("TOOLBOX_TARGET_OS") == "" || os.Getenv("TOOLBOX_TARGET_ARCH") == "") {
+				return fmt.Errorf("explicit customer target required through config or TOOLBOX_TARGET_OS and TOOLBOX_TARGET_ARCH")
 			}
 			config, err := runtimeconfig.Load(configPath)
 			if err != nil {

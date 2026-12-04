@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // Inventory records object identities and a fingerprint of selected schema
@@ -144,9 +146,17 @@ func CaptureInventory(ctx context.Context, r Request) (Inventory, error) {
 	if err := r.validate(); err != nil {
 		return Inventory{}, err
 	}
+	docker, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_DOCKER_BIN", "docker")
+	if err != nil {
+		return Inventory{}, err
+	}
+	client, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_CONTAINER_MARIADB_BIN", "mariadb")
+	if err != nil {
+		return Inventory{}, err
+	}
 	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD", r.DatabaseService,
-		"mariadb", "--batch", "--skip-column-names", "--raw", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database, "--execute=" + inventoryQuery}
-	cmd := exec.CommandContext(ctx, "docker", args...)
+		client, "--batch", "--skip-column-names", "--raw", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database, "--execute=" + inventoryQuery}
+	cmd := exec.CommandContext(ctx, docker, args...)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	var output bytes.Buffer

@@ -348,11 +348,11 @@ func ValidateTransition(installed, source, target string, policy TransitionPolic
 		// rather than misleading the operator with a source mismatch.
 		if Equivalent(installedValue, targetValue) {
 			transition.Change = ChangeSame
-			return transition, fmt.Errorf("%w: already using version %q", ErrSameVersion, installed)
+			return transition, fmt.Errorf("%w: already using version %q (%w)", ErrSameVersion, installed, ErrInstalledMismatch)
 		}
 		if cmp, err := Compare(installedValue, targetValue); err == nil && cmp > 0 {
 			transition.Change = ChangeDowngrade
-			return transition, fmt.Errorf("%w: installed %q, requested %q", ErrDowngrade, installed, target)
+			return transition, fmt.Errorf("%w: installed %q, requested %q (%w)", ErrDowngrade, installed, target, ErrInstalledMismatch)
 		}
 		return transition, fmt.Errorf("%w: package requires %q, installed version is %q", ErrInstalledMismatch, source, installed)
 	}

@@ -17,6 +17,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 var namePattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
@@ -102,14 +104,22 @@ func Dump(ctx context.Context, r Request) (Result, error) {
 	if err := r.validate(); err != nil {
 		return zero, err
 	}
+	docker, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_DOCKER_BIN", "docker")
+	if err != nil {
+		return zero, err
+	}
+	dump, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_CONTAINER_MARIADB_DUMP_BIN", "mariadb-dump")
+	if err != nil {
+		return zero, err
+	}
 	args := []string{
 		"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD",
-		r.DatabaseService, "mariadb-dump",
+		r.DatabaseService, dump,
 		"--single-transaction", "--quick", "--routines", "--events", "--triggers", "--add-drop-table",
 		"--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port,
 		"--", r.Database,
 	}
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, docker, args...)
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	return writeVerifiedDump(ctx, "toolbox-dbbackup-*", cmd, r.Password, "database dump command", r.Database)
 }

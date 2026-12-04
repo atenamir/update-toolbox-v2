@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 type ChangedFile struct {
@@ -29,7 +31,11 @@ func gitOutput(ctx context.Context, repoPath string, args ...string) ([]byte, er
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
+	git, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_GIT_BIN", "git")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, git, args...)
 	cmd.Dir = repoPath
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
 	cmd.WaitDelay = 5 * time.Second

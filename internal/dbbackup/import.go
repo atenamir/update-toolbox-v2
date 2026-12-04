@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // ImportVerifiedDump implements V1's Docker MariaDB import primitive with
@@ -98,9 +100,17 @@ func ImportApprovedSQL(ctx context.Context, r Request, backup Result) error {
 	if _, err := input.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
+	docker, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_DOCKER_BIN", "docker")
+	if err != nil {
+		return err
+	}
+	client, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_CONTAINER_MARIADB_BIN", "mariadb")
+	if err != nil {
+		return err
+	}
 	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD",
-		r.DatabaseService, "mariadb", "--binary-mode", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database}
-	cmd := exec.CommandContext(ctx, "docker", args...)
+		r.DatabaseService, client, "--binary-mode", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database}
+	cmd := exec.CommandContext(ctx, docker, args...)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	cmd.Stdin = input

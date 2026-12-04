@@ -47,3 +47,17 @@ func TestRejectConflictingDistroFamily(t *testing.T) {
 		t.Fatal("expected conflicting distro/family error")
 	}
 }
+
+func TestGenericLinuxTargetAcrossFamilies(t *testing.T) {
+	for _, family := range []string{"debian", "rhel", "suse", "alpine", "arch"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			host := Host{OS: "linux", Arch: arch, Family: family}
+			if err := Compatible(Target{OS: "linux", Arch: arch}, host); err != nil {
+				t.Fatalf("generic Linux target rejected %s/%s: %v", family, arch, err)
+			}
+			if err := Compatible(Target{OS: "windows", Arch: arch}, host); err == nil {
+				t.Fatal("Windows target accepted on Linux")
+			}
+		}
+	}
+}

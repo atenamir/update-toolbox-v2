@@ -45,10 +45,6 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if configPath == "" && os.Getenv("TOOLBOX_CONFIG") == "" {
-				_ = listener.Close()
-				return fmt.Errorf("API requires --config or TOOLBOX_CONFIG with approved bundle_root and version_files")
-			}
 			loaded, loadErr := runtimeconfig.Load(configPath)
 			if loadErr != nil {
 				_ = listener.Close()
