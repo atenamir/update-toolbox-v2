@@ -1,0 +1,244 @@
+{
+  "target": {
+    "os": "linux",
+    "arch": "amd64",
+    "family": "debian"
+  },
+  "backup_dir": "/tmp",
+  "max_parallel": 1,
+  "commands": {
+    "baadbaan.view-clear": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "view:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.config-cache": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "config:cache"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.view-clear": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "view:clear"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.config-cache": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "config:cache"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.config-clear-before": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.composer-autoload": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "composer",
+        "dump-autoload",
+        "--no-interaction"
+      ],
+      "timeout_seconds": 300
+    },
+    "baadbaan.config-clear-after": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/baadbaan_new/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "baadbaan.database-migrate": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "migrate",
+        "--force"
+      ],
+      "timeout_seconds": 600
+    },
+    "baadbaan.restart-service": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "restart",
+        "baadbaan_php"
+      ],
+      "timeout_seconds": 180
+    },
+    "technical.config-clear-before": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.composer-autoload": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "composer",
+        "dump-autoload",
+        "--no-interaction"
+      ],
+      "timeout_seconds": 300
+    },
+    "technical.config-clear-after": {
+      "executable": "/usr/bin/find",
+      "args": [
+        "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/bootstrap/cache",
+        "-type",
+        "f",
+        "-name",
+        "*.php",
+        "-delete"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.database-migrate": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "migrate",
+        "--force"
+      ],
+      "timeout_seconds": 600
+    },
+    "technical.restart-service": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "compose",
+        "-f",
+        "/path/to/compose.yaml",
+        "restart",
+        "technical_risk_php"
+      ],
+      "timeout_seconds": 180
+    },
+    "baadbaan.health-check": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "baadbaan_php",
+        "php",
+        "artisan",
+        "migrate:status"
+      ],
+      "timeout_seconds": 120
+    },
+    "technical.health-check": {
+      "executable": "/usr/bin/docker",
+      "args": [
+        "exec",
+        "technical_risk_php",
+        "php",
+        "artisan",
+        "migrate:status"
+      ],
+      "timeout_seconds": 120
+    }
+  },
+  "workflows": {
+    "baadbaan": [
+      "baadbaan.config-clear-before",
+      "baadbaan.composer-autoload",
+      "baadbaan.config-clear-after",
+      "baadbaan.database-migrate",
+      "baadbaan.view-clear",
+      "baadbaan.config-cache",
+      "baadbaan.restart-service"
+    ],
+    "technical": [
+      "technical.config-clear-before",
+      "technical.composer-autoload",
+      "technical.config-clear-after",
+      "technical.database-migrate",
+      "technical.view-clear",
+      "technical.config-cache",
+      "technical.restart-service"
+    ]
+  },
+  "state_dir": "/var/lib/update-toolbox/state",
+  "bundle_root": "/opt/update-toolbox/lab-bundles",
+  "version_files": {
+    "baadbaan": "/opt/update-toolbox/lab-versions/baadbaan.txt",
+    "technical": "/opt/update-toolbox/lab-versions/technical.txt",
+    "docker": "/opt/update-toolbox/lab-versions/docker.txt",
+    "toolbox": "/opt/update-toolbox/lab-versions/toolbox.txt",
+    "discovery": "/opt/update-toolbox/lab-versions/discovery.txt"
+  },
+  "services": {
+    "baadbaan": {
+      "storage_app": "/var/www/html/baadbaan-docker/baadbaan_new/storage/app",
+      "compose_file": "/var/www/html/baadbaan-docker/docker-compose.yaml",
+      "database_service": "baadbaan_db",
+      "database_host": "baadbaan_db",
+      "database_port": "3306",
+      "database_name": "REPLACE_WITH_BAADBAAN_DB",
+      "database_user": "REPLACE_WITH_DB_USER",
+      "password_env": "TOOLBOX_BAADBAAN_DB_PASSWORD"
+    },
+    "technical": {
+      "storage_app": "/var/www/html/baadbaan-docker/services/technical-risk-micro-service/storage/app",
+      "compose_file": "/var/www/html/baadbaan-docker/docker-compose.yaml",
+      "database_service": "technical_risk_db",
+      "database_host": "technical_risk_db",
+      "database_port": "3306",
+      "database_name": "REPLACE_WITH_TECHNICAL_DB",
+      "database_user": "REPLACE_WITH_DB_USER",
+      "password_env": "TOOLBOX_TECHNICAL_DB_PASSWORD"
+    }
+  }
+}

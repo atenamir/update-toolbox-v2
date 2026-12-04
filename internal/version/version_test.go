@@ -94,9 +94,11 @@ func TestValidateTransitionPolicy(t *testing.T) {
 		wantChange Change
 	}{
 		{name: "upgrade", installed: "v1.9.0", source: "1.9.0", target: "1.10.0", wantChange: ChangeUpgrade},
+		{name: "already applied patch", installed: "v1.10.0", source: "1.9.0", target: "1.10.0", wantError: ErrSameVersion},
+		{name: "old patch against newer installation", installed: "2.0.0", source: "1.9.0", target: "1.10.0", wantError: ErrDowngrade},
 		{name: "installed mismatch", installed: "1.8.0", source: "1.9.0", target: "1.10.0", wantError: ErrInstalledMismatch},
 		{name: "downgrade rejected", installed: "2.0.0", source: "2.0.0", target: "1.9.0", wantError: ErrDowngrade},
-		{name: "downgrade explicit", installed: "2.0.0", source: "2.0.0", target: "1.9.0", policy: TransitionPolicy{AllowDowngrade: true}, wantChange: ChangeDowngrade},
+		{name: "downgrade remains forbidden even with legacy override", installed: "2.0.0", source: "2.0.0", target: "1.9.0", policy: TransitionPolicy{AllowDowngrade: true}, wantError: ErrDowngrade},
 		{name: "same rejected", installed: "1.0.0", source: "1.0.0", target: "v1.0.0", wantError: ErrSameVersion},
 		{name: "same explicit", installed: "1.0.0", source: "1.0.0", target: "v1.0.0", policy: TransitionPolicy{AllowSame: true}, wantChange: ChangeSame},
 	}

@@ -11,28 +11,32 @@ import (
 
 func newPreflightCmd() *cobra.Command {
 	var scheme string
-	var allowDowngrade bool
 	var allowSame bool
-	var allowUnordered bool
+	var configPath string
 
 	command := &cobra.Command{
 		Use:   "preflight <patch.tar.gz> <installed-version-file>",
 		Short: "Check that a patch matches the installed version",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			extra, err := labProtectedPaths(configPath)
+			if err != nil {
+				return err
+			}
 			manifest, err := patch.ReadVerifiedPatchManifest(args[0])
 			if err != nil {
 				return err
 			}
 
+			if err := patch.ValidateProtectedManifest(manifest, extra); err != nil {
+				return err
+			}
 			transition, err := patch.CheckInstalledVersionWithPolicy(
 				manifest,
 				args[1],
 				toolboxversion.TransitionPolicy{
-					Scheme:         toolboxversion.Scheme(strings.ToLower(strings.TrimSpace(scheme))),
-					AllowDowngrade: allowDowngrade,
-					AllowSame:      allowSame,
-					AllowUnordered: allowUnordered,
+					Scheme:    toolboxversion.Scheme(strings.ToLower(strings.TrimSpace(scheme))),
+					AllowSame: allowSame,
 				},
 			)
 			if err != nil {
@@ -63,18 +67,7 @@ func newPreflightCmd() *cobra.Command {
 		false,
 		"accept an explicitly requested same-version transition",
 	)
-	command.Flags().BoolVar(
-		&allowDowngrade,
-		"allow-downgrade",
-		false,
-		"accept a downgrade during this non-destructive check",
-	)
-	command.Flags().BoolVar(
-		&allowUnordered,
-		"allow-unordered-version",
-		false,
-		"accept unequal opaque versions whose order cannot be proven",
-	)
 
+	command.Flags().StringVar(&configPath, "config", "", "Trusted runtime configuration; defaults to TOOLBOX_CONFIG")
 	return command
 }

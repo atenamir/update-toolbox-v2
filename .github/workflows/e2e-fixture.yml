@@ -1,0 +1,38 @@
+name: Disposable MariaDB fixture
+on:
+  push:
+    branches:
+      - feature/runtime-config-platform-foundation
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  database-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Real Go MariaDB dump and verified import
+        env:
+          TOOLBOX_DB_INTEGRATION: "1"
+        run: go test -count=1 -v ./internal/dbbackup -run TestMariaDBDumpRestoreIntegration
+      - name: Real coordinated service snapshot and restore
+        env:
+          TOOLBOX_DB_INTEGRATION: "1"
+        run: go test -count=1 -v ./internal/servicebackup -run TestDockerOperationSnapshotRestoreIntegration
+      - name: Validate fixture
+        run: docker compose -f tests/e2e/compose.yaml config --quiet
+      - name: Database failure and recovery fixture
+        run: bash tests/e2e/db-smoke.sh
+      - name: Organization tenant isolation and atomic restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="toolbox-org-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" -p 127.0.0.1::3306 -e MARIADB_ROOT_PASSWORD=lab-root-only -e MARIADB_DATABASE=toolbox_lab -e MARIADB_USER=toolbox_lab -e MARIADB_PASSWORD=lab-user-only mariadb:11.4
+          port="$(docker port "$name" 3306/tcp | cut -d: -f2)"
+          TOOLBOX_ORG_TEST_DSN="toolbox_lab:lab-user-only@tcp(127.0.0.1:$port)/toolbox_lab" go test -count=1 -v ./internal/organization -run TestMariaDBTenantIsolationAndTransactionalRollback

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // ====================CreateBackup saves installed files that a patch ================
@@ -14,6 +15,36 @@ func CreateBackup(
 	manifest PatchManifest,
 	installDir string,
 ) (string, error) {
+	// Preserve the existing lab API, but on Linux always use /tmp even if
+	// TMPDIR points elsewhere. Customer services should pass the root explicitly.
+	root := os.TempDir()
+	if runtime.GOOS == "linux" {
+		root = "/tmp"
+	}
+	return CreateBackupAt(manifest, installDir, root)
+}
+
+// CreateBackupAt creates a private, unique backup directory below backupRoot.
+// The host path is validated, never read from a patch archive. On Linux the
+// root is restricted to /tmp to match the deployment policy.
+func CreateBackupAt(
+	manifest PatchManifest,
+	installDir string,
+	backupRoot string,
+) (string, error) {
+	if backupRoot == "" || !filepath.IsAbs(backupRoot) {
+		return "", fmt.Errorf("backup root must be an absolute path")
+	}
+	if runtime.GOOS == "linux" && filepath.Clean(backupRoot) != "/tmp" {
+		return "", fmt.Errorf("Linux backup root must be /tmp")
+	}
+	rootInfo, err := os.Lstat(backupRoot)
+	if err != nil {
+		return "", fmt.Errorf("inspect backup root: %w", err)
+	}
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("backup root must be a real directory")
+	}
 
 	if err := ValidatePatchManifest(manifest); err != nil {
 		return "", fmt.Errorf("validate backup manifest: %w", err)
@@ -29,7 +60,7 @@ func CreateBackup(
 	}
 	defer installed.Close()
 
-	backupDir, err := os.MkdirTemp("", "toolbox-backup-*")
+	backupDir, err := os.MkdirTemp(backupRoot, "toolbox-backup-*")
 	if err != nil {
 		return "", fmt.Errorf("create backup directory: %w", err)
 	}
@@ -42,6 +73,23 @@ func CreateBackup(
 		}
 	}()
 
+	plan, err := planPathTransitions(installed, manifest.Files, false)
+	if err != nil {
+		return "", err
+	}
+	directories := make([]BackupIntegrityDirectory, 0, len(plan.dirs))
+	for _, name := range plan.dirs {
+		info, err := installed.Lstat(name)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("transition directory changed: %q", name)
+		}
+		directories = append(directories, BackupIntegrityDirectory{Path: filepath.ToSlash(name), Mode: uint32(info.Mode().Perm()), Owner: readOwnership(info)})
+	}
+	modes := make(map[string]uint32)
+	owners := make(map[string]*fileOwnership)
 	for _, file := range manifest.Files {
 		switch file.Status {
 		case "A":
@@ -49,10 +97,13 @@ func CreateBackup(
 			//================= Recovery uses the manifest to remove them ======================
 
 		case "M", "D":
-			if err := copyBackupFile(
+			var mode uint32
+			var owner *fileOwnership
+			if err := copyBackupFileWithOwnership(
 				installed,
 				backupDir,
 				file.Path,
+				&mode, &owner,
 			); err != nil {
 				return "", fmt.Errorf(
 					"back up %q: %w",
@@ -60,6 +111,8 @@ func CreateBackup(
 					err,
 				)
 			}
+			modes[file.Path] = mode
+			owners[file.Path] = owner
 
 		default:
 			return "", fmt.Errorf(
@@ -81,6 +134,13 @@ func CreateBackup(
 		return "", fmt.Errorf("save backup manifest: %w", err)
 	}
 
+	if err := makeBackupIntegrityIndexWithOwners(backupDir, manifest, modes, owners, directories); err != nil {
+		return "", fmt.Errorf("write backup integrity index: %w", err)
+	}
+	if err := VerifyBackupIntegrity(backupDir); err != nil {
+		return "", fmt.Errorf("verify new backup integrity: %w", err)
+	}
+
 	complete = true
 
 	return backupDir, nil
@@ -92,7 +152,16 @@ func copyBackupFile(
 	installed *os.Root,
 	backupDir string,
 	patchPath string,
+	modeOut ...*uint32,
 ) error {
+	var mode *uint32
+	if len(modeOut) > 0 {
+		mode = modeOut[0]
+	}
+	return copyBackupFileWithOwnership(installed, backupDir, patchPath, mode, nil)
+}
+
+func copyBackupFileWithOwnership(installed *os.Root, backupDir, patchPath string, modeOut *uint32, ownerOut **fileOwnership) error {
 
 	if !validPatchPath(patchPath) {
 		return fmt.Errorf("unsafe backup path %q", patchPath)
@@ -127,7 +196,7 @@ func copyBackupFile(
 		return fmt.Errorf("stat opened source: %w", err)
 	}
 
-	if !openedInfo.Mode().IsRegular() {
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) || info.Size() != openedInfo.Size() {
 		return fmt.Errorf("opened source is not a regular file")
 	}
 
@@ -153,8 +222,32 @@ func copyBackupFile(
 		return fmt.Errorf("create backup file: %w", err)
 	}
 
-	_, copyErr := io.Copy(target, source)
+	if modeOut != nil {
+		*modeOut = uint32(openedInfo.Mode().Perm())
+	}
+	if ownerOut != nil {
+		*ownerOut = readOwnership(openedInfo)
+	}
+	if openedInfo.Size() < 0 || openedInfo.Size() > maxBackupSnapshotBytes {
+		_ = target.Close()
+		return fmt.Errorf("backup file exceeds size limit")
+	}
+	_, copyErr := io.CopyN(target, source, openedInfo.Size())
+	if copyErr == nil {
+		var extra [1]byte
+		if n, err := source.Read(extra[:]); n != 0 || err != io.EOF {
+			copyErr = fmt.Errorf("backup file changed during copy")
+		}
+	}
 
+	if copyErr == nil {
+		after, err := source.Stat()
+		if err != nil {
+			copyErr = err
+		} else if after.Size() != openedInfo.Size() || !after.ModTime().Equal(openedInfo.ModTime()) || after.Mode() != openedInfo.Mode() {
+			copyErr = fmt.Errorf("source changed while creating backup")
+		}
+	}
 	if copyErr == nil {
 		copyErr = target.Sync()
 	}

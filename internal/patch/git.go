@@ -1,9 +1,15 @@
 package patch
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
+	"time"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 type ChangedFile struct {
@@ -13,29 +19,60 @@ type ChangedFile struct {
 
 // runGit executes Git without invoking a shell.
 func executeGitCommand(repoPath string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = repoPath
+	return gitOutput(context.Background(), repoPath, args...)
+}
 
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf(
-			"git %s failed: %w: %s",
-			args[0],
-			err,
-			strings.TrimSpace(string(output)),
-		)
+func gitOutput(ctx context.Context, repoPath string, args ...string) ([]byte, error) {
+	if ctx == nil || len(args) == 0 {
+		return nil, fmt.Errorf("Git context and command required")
 	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	git, err := runtimeconfig.ExecutableFromEnv("TOOLBOX_GIT_BIN", "git")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, git, args...)
+	cmd.Dir = repoPath
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
+	cmd.WaitDelay = 5 * time.Second
+	stdout := boundedGitOutput{limit: 64 << 20}
+	var stderr boundedGitStderr
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git %s failed: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.buffer.Bytes(), nil
+}
 
-	return output, nil
+// Do not embed bytes.Buffer: its ReadFrom method would bypass the bounded Write.
+type boundedGitOutput struct {
+	buffer bytes.Buffer
+	limit  int
+}
+
+func (b *boundedGitOutput) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.buffer.Len() {
+		return 0, fmt.Errorf("Git output exceeds limit")
+	}
+	return b.buffer.Write(p)
 }
 
 // ResolveTag resolves a tag to an immutable commit hash.
 func ResolveTag(repoPath, tag string) (string, error) {
+	return resolveTagContext(context.Background(), repoPath, tag)
+}
+
+func resolveTagContext(ctx context.Context, repoPath, tag string) (string, error) {
 	if tag == "" || strings.HasPrefix(tag, "-") {
 		return "", fmt.Errorf("invalid git tag %q", tag)
 	}
 
-	output, err := executeGitCommand(
+	output, err := gitOutput(ctx,
 		repoPath,
 		"rev-parse",
 		"--verify",
@@ -46,7 +83,11 @@ func ResolveTag(repoPath, tag string) (string, error) {
 		return "", fmt.Errorf("resolve tag %q: %w", tag, err)
 	}
 
-	return strings.TrimSpace(string(output)), nil
+	commit := strings.TrimSpace(string(output))
+	if !commitIDPattern.MatchString(commit) {
+		return "", fmt.Errorf("tag did not resolve to a valid commit")
+	}
+	return commit, nil
 }
 
 // GetChangedFiles returns changes between two Git tags.

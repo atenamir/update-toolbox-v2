@@ -2,14 +2,13 @@ package patch
 
 import (
 	"archive/tar"
-	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 )
 
@@ -21,8 +20,15 @@ const (
 
 // =============== VerifyPatchArchive verifies a patch without returning its manifest ==============
 func VerifyPatchArchive(archivePath string) error {
-	_, err := ReadVerifiedPatchManifest(archivePath)
-	return err
+	return VerifyPatchArchiveWithPolicy(archivePath, nil)
+}
+
+func VerifyPatchArchiveWithPolicy(archivePath string, extra []string) error {
+	manifest, err := ReadVerifiedPatchManifest(archivePath)
+	if err != nil {
+		return err
+	}
+	return ValidateProtectedManifest(manifest, extra)
 }
 
 // =============== ReadVerifiedPatchManifest checks the archive and returns ====================
@@ -31,24 +37,22 @@ func ReadVerifiedPatchManifest(
 	archivePath string,
 ) (PatchManifest, error) {
 
-	file, err := os.Open(archivePath)
-	if err != nil {
-		return PatchManifest{}, fmt.Errorf("open patch: %w", err)
-	}
-	defer file.Close()
+	return ReadVerifiedPatchManifestContext(context.Background(), archivePath)
+}
 
-	gz, err := gzip.NewReader(file)
+func ReadVerifiedPatchManifestContext(ctx context.Context, archivePath string) (PatchManifest, error) {
+	stream, err := openBoundedArchiveContext(ctx, archivePath, maxArchiveSize+maxTarOverheadBytes)
 	if err != nil {
-		return PatchManifest{}, fmt.Errorf("open gzip: %w", err)
+		return PatchManifest{}, err
 	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
+	defer stream.Close()
+	tr := stream.tar
 
 	var manifest PatchManifest
 	manifestFound := false
 
 	archiveHashes := make(map[string]string)
+	archiveModes := make(map[string]int64)
 	var totalSize int64
 	entryCount := 0
 
@@ -81,6 +85,7 @@ func ReadVerifiedPatchManifest(
 		}
 
 		if header.Size < 0 ||
+			header.Size > maxComponentFileSize ||
 			header.Size > maxArchiveSize-totalSize {
 			return PatchManifest{}, fmt.Errorf(
 				"archive size limit exceeded",
@@ -168,13 +173,14 @@ func ReadVerifiedPatchManifest(
 			)
 		}
 
+		archiveModes[relativePath] = header.Mode
 		archiveHashes[relativePath] = hex.EncodeToString(
 			hasher.Sum(nil),
 		)
 	}
 
 	//================ Consume remaining gzip data to check its trailer and CRC ======================
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	if err := stream.finish(); err != nil {
 		return PatchManifest{}, fmt.Errorf(
 			"invalid gzip data: %w",
 			err,
@@ -198,10 +204,16 @@ func ReadVerifiedPatchManifest(
 	seenPaths := make(map[string]bool, len(manifest.Files))
 
 	for _, changed := range manifest.Files {
+		if err := ctx.Err(); err != nil {
+			return PatchManifest{}, err
+		}
 		seenPaths[changed.Path] = true
 
 		switch changed.Status {
 		case "A", "M":
+			if archiveModes[changed.Path] != int64(targetPatchMode(changed)) {
+				return PatchManifest{}, fmt.Errorf("file mode mismatch for %q", changed.Path)
+			}
 			actualHash, exists := archiveHashes[changed.Path]
 			if !exists {
 				return PatchManifest{}, fmt.Errorf(

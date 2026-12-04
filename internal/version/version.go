@@ -306,7 +306,8 @@ const (
 // TransitionPolicy defines exceptional transitions. Its zero value is the
 // secure default: ordered upgrades only.
 type TransitionPolicy struct {
-	Scheme         Scheme
+	Scheme Scheme
+	// Deprecated: never honored. Downgrades are forbidden in V2.
 	AllowDowngrade bool
 	AllowSame      bool
 	// Deprecated: kept so existing callers still compile. An unordered
@@ -343,6 +344,16 @@ func ValidateTransition(installed, source, target string, policy TransitionPolic
 
 	transition := Transition{Installed: installedValue, Source: sourceValue, Target: targetValue}
 	if !Equivalent(installedValue, sourceValue) {
+		// A previously applied patch must report its actual destination,
+		// rather than misleading the operator with a source mismatch.
+		if Equivalent(installedValue, targetValue) {
+			transition.Change = ChangeSame
+			return transition, fmt.Errorf("%w: already using version %q (%w)", ErrSameVersion, installed, ErrInstalledMismatch)
+		}
+		if cmp, err := Compare(installedValue, targetValue); err == nil && cmp > 0 {
+			transition.Change = ChangeDowngrade
+			return transition, fmt.Errorf("%w: installed %q, requested %q (%w)", ErrDowngrade, installed, target, ErrInstalledMismatch)
+		}
 		return transition, fmt.Errorf("%w: package requires %q, installed version is %q", ErrInstalledMismatch, source, installed)
 	}
 
@@ -363,9 +374,7 @@ func ValidateTransition(installed, source, target string, policy TransitionPolic
 		}
 	case comparison > 0:
 		transition.Change = ChangeDowngrade
-		if !policy.AllowDowngrade {
-			return transition, fmt.Errorf("%w: %q -> %q", ErrDowngrade, source, target)
-		}
+		return transition, fmt.Errorf("%w: %q -> %q", ErrDowngrade, source, target)
 	}
 
 	return transition, nil

@@ -2,8 +2,8 @@ package patch
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +14,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 const (
@@ -23,9 +26,11 @@ const (
 )
 
 type componentBlob struct {
-	objectID string
-	size     int64
-	mode     int64
+	objectID     string
+	size         int64
+	mode         int64
+	preparedRoot string
+	preparedPath string
 }
 
 // BuildComponentArchive builds and verifies a component
@@ -34,32 +39,64 @@ func BuildComponentArchive(
 	plan ComponentRepositoryPlan,
 	outputPath string,
 ) error {
+	return BuildComponentArchiveForTarget(plan, outputPath, nil)
+}
+
+// BuildComponentArchiveForTarget binds an explicit OS/architecture to a component.
+func BuildComponentArchiveForTarget(plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target) error {
+	return buildComponentArchive(plan, outputPath, target, nil)
+}
+
+func buildComponentArchive(plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target, extra []string) error {
+	_, err := buildComponentArchiveManifest(plan, outputPath, target, extra)
+	return err
+}
+
+func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target, extra []string) (PatchManifest, error) {
+	return buildComponentArchiveManifestContext(context.Background(), plan, outputPath, target, extra)
+}
+
+func buildComponentArchiveManifestContext(ctx context.Context, plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target, extra []string) (PatchManifest, error) {
+	return buildComponentArchiveWithComposer(ctx, plan, outputPath, target, extra, nil, "")
+}
+
+func buildComponentArchiveWithComposer(ctx context.Context, plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target, extra []string, input *VendorBuildInput, publicKey string) (PatchManifest, error) {
+	if err := ctx.Err(); err != nil {
+		return PatchManifest{}, err
+	}
+	if target != nil {
+		if err := target.Validate(); err != nil {
+			return PatchManifest{}, err
+		}
+	}
 	if strings.TrimSpace(outputPath) == "" {
-		return fmt.Errorf("output path is required")
+		return PatchManifest{}, fmt.Errorf("output path is required")
 	}
 
 	if plan.FromCommit == plan.ToCommit {
-		return fmt.Errorf("source and target commits are identical")
+		return PatchManifest{}, fmt.Errorf("source and target commits are identical")
 	}
 
 	if strings.TrimSpace(plan.FromTag) == "" ||
 		strings.TrimSpace(plan.ToTag) == "" {
-		return fmt.Errorf("component versions are required")
+		return PatchManifest{}, fmt.Errorf("component versions are required")
 	}
 
-	changes, err := GetComponentChanges(plan)
+	changes, err := getComponentChangesWithComposer(ctx, plan, extra, input != nil)
 	if err != nil {
-		return fmt.Errorf("read component changes: %w", err)
+		return PatchManifest{}, fmt.Errorf("read component changes: %w", err)
 	}
 
 	if len(changes) > maxComponentFiles {
-		return fmt.Errorf("too many component files")
+		return PatchManifest{}, fmt.Errorf("too many component files")
 	}
 
 	manifest := PatchManifest{
-		FromVersion: plan.FromTag,
-		ToVersion:   plan.ToTag,
-		Files:       make([]PatchFile, 0, len(changes)),
+		FormatVersion: 2,
+		FromVersion:   plan.FromTag,
+		ToVersion:     plan.ToTag,
+		Files:         make([]PatchFile, 0, len(changes)),
+		Target:        target,
 	}
 
 	blobs := make(map[string]componentBlob)
@@ -76,16 +113,8 @@ func BuildComponentArchive(
 		)
 
 		if change.Status == "M" || change.Status == "D" {
-			if _, err := inspectComponentBlob(
-				plan.RepoPath,
-				plan.FromCommit,
-				change.Path,
-			); err != nil {
-				return fmt.Errorf(
-					"source file %q: %w",
-					change.Path,
-					err,
-				)
+			if err := setSourceIdentityContext(ctx, &manifest.Files[len(manifest.Files)-1], plan.RepoPath, plan.FromCommit); err != nil {
+				return PatchManifest{}, err
 			}
 		}
 
@@ -93,13 +122,13 @@ func BuildComponentArchive(
 			continue
 		}
 
-		blob, err := inspectComponentBlob(
+		blob, err := inspectComponentBlobContext(ctx,
 			plan.RepoPath,
 			plan.ToCommit,
 			change.Path,
 		)
 		if err != nil {
-			return fmt.Errorf(
+			return PatchManifest{}, fmt.Errorf(
 				"target file %q: %w",
 				change.Path,
 				err,
@@ -108,62 +137,88 @@ func BuildComponentArchive(
 
 		if blob.size > maxComponentFileSize ||
 			totalSize > maxComponentTotalSize-blob.size {
-			return fmt.Errorf("component archive exceeds size limit")
+			return PatchManifest{}, fmt.Errorf("component archive exceeds size limit")
 		}
 
 		totalSize += blob.size
 		blobs[change.Path] = blob
+		manifest.Files[len(manifest.Files)-1].Mode = uint32(blob.mode)
 	}
 
-	if err := ValidatePatchManifest(manifest); err != nil {
-		return fmt.Errorf("invalid component manifest: %w", err)
+	if input != nil {
+		if configuredProtectedPath("composer.json", extra) || configuredProtectedPath("composer.lock", extra) || configuredProtectedPath("vendor", extra) {
+			return PatchManifest{}, fmt.Errorf("Composer transition intersects protected deployment paths")
+		}
+		transition, files, vendorBlobs, cleanup, err := prepareVendorTransition(ctx, plan, *input, publicKey)
+		if err != nil {
+			return PatchManifest{}, err
+		}
+		defer cleanup()
+		manifest.Composer = &transition
+		manifest.Files = append(manifest.Files, files...)
+		if len(manifest.Files) > maxComponentFiles {
+			return PatchManifest{}, fmt.Errorf("too many component files")
+		}
+		for name, blob := range vendorBlobs {
+			if _, ok := blobs[name]; ok || blob.size > maxComponentTotalSize-totalSize {
+				return PatchManifest{}, fmt.Errorf("vendor file conflict or size limit exceeded")
+			}
+			blobs[name] = blob
+			totalSize += blob.size
+		}
+	}
+	if err := ValidateProtectedManifest(manifest, extra); err != nil {
+		return PatchManifest{}, fmt.Errorf("invalid component manifest: %w", err)
 	}
 
 	dir := filepath.Dir(outputPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("create output directory: %w", err)
+		return PatchManifest{}, fmt.Errorf("create output directory: %w", err)
 	}
 
 	tmp, err := os.CreateTemp(dir, ".component-*.tar.gz")
 	if err != nil {
-		return fmt.Errorf("create temporary archive: %w", err)
+		return PatchManifest{}, fmt.Errorf("create temporary archive: %w", err)
 	}
 
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 
-	if err := writeComponentArchive(
+	if err := writeComponentArchiveContext(ctx,
 		tmp,
 		plan.RepoPath,
 		manifest,
 		blobs,
 	); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write component archive: %w", err)
+		return PatchManifest{}, fmt.Errorf("write component archive: %w", err)
 	}
 
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("sync component archive: %w", err)
+		return PatchManifest{}, fmt.Errorf("sync component archive: %w", err)
 	}
 
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close component archive: %w", err)
+		return PatchManifest{}, fmt.Errorf("close component archive: %w", err)
 	}
 
-	if err := VerifyPatchArchive(tmpPath); err != nil {
-		return fmt.Errorf("verify component archive: %w", err)
+	if _, err := ReadVerifiedPatchManifestContext(ctx, tmpPath); err != nil {
+		return PatchManifest{}, fmt.Errorf("verify component archive: %w", err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return PatchManifest{}, err
+	}
 	// Publish only when the destination does not exist.
 	if err := os.Link(tmpPath, outputPath); err != nil {
-		return fmt.Errorf(
+		return PatchManifest{}, fmt.Errorf(
 			"publish component archive: %w",
 			err,
 		)
 	}
 
-	return nil
+	return manifest, nil
 }
 
 func writeComponentArchive(
@@ -172,8 +227,14 @@ func writeComponentArchive(
 	manifest PatchManifest,
 	blobs map[string]componentBlob,
 ) error {
+	return writeComponentArchiveContext(context.Background(), output, repoPath, manifest, blobs)
+}
+
+func writeComponentArchiveContext(ctx context.Context, output *os.File, repoPath string, manifest PatchManifest, blobs map[string]componentBlob) error {
 	gz := gzip.NewWriter(output)
 	tw := tar.NewWriter(gz)
+	defer gz.Close()
+	defer tw.Close()
 
 	manifestData, err := json.MarshalIndent(
 		manifest,
@@ -211,11 +272,13 @@ func writeComponentArchive(
 			return err
 		}
 
-		hash, err := writeGitBlob(
-			tw,
-			repoPath,
-			blob,
-		)
+		var hash string
+		var err error
+		if blob.preparedRoot != "" {
+			hash, err = writePreparedVendorBlob(ctx, tw, blob)
+		} else {
+			hash, err = writeGitBlobContext(ctx, tw, repoPath, blob)
+		}
 		if err != nil {
 			return fmt.Errorf(
 				"archive file %q: %w",
@@ -248,6 +311,10 @@ func writeComponentArchive(
 func inspectComponentBlob(
 	repoPath, commit, path string,
 ) (componentBlob, error) {
+	return inspectComponentBlobContext(context.Background(), repoPath, commit, path)
+}
+
+func inspectComponentBlobContext(ctx context.Context, repoPath, commit, path string) (componentBlob, error) {
 	if !validPatchPath(path) {
 		return componentBlob{}, fmt.Errorf(
 			"unsafe path %q",
@@ -255,17 +322,13 @@ func inspectComponentBlob(
 		)
 	}
 
-	cmd := exec.Command(
-		"git",
+	output, err := gitOutput(ctx, repoPath,
 		"ls-tree",
 		"-z",
 		commit,
 		"--",
 		":(literal)"+path,
 	)
-	cmd.Dir = repoPath
-
-	output, err := cmd.Output()
 	if err != nil {
 		return componentBlob{}, fmt.Errorf(
 			"git ls-tree: %w",
@@ -325,15 +388,11 @@ func inspectComponentBlob(
 		)
 	}
 
-	sizeCmd := exec.Command(
-		"git",
+	sizeOutput, err := gitOutput(ctx, repoPath,
 		"cat-file",
 		"-s",
 		meta[2],
 	)
-	sizeCmd.Dir = repoPath
-
-	sizeOutput, err := sizeCmd.Output()
 	if err != nil {
 		return componentBlob{}, fmt.Errorf(
 			"read Git blob size: %w",
@@ -368,16 +427,25 @@ func writeGitBlob(
 	repoPath string,
 	blob componentBlob,
 ) (string, error) {
-	cmd := exec.Command(
+	return writeGitBlobContext(context.Background(), target, repoPath, blob)
+}
+
+func writeGitBlobContext(parent context.Context, target io.Writer, repoPath string, blob componentBlob) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(
+		ctx,
 		"git",
 		"cat-file",
 		"blob",
 		blob.objectID,
 	)
 	cmd.Dir = repoPath
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
 
-	var stderr bytes.Buffer
+	var stderr boundedGitStderr
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = 5 * time.Second
 
 	source, err := cmd.StdoutPipe()
 	if err != nil {
@@ -394,6 +462,8 @@ func writeGitBlob(
 		)
 	}
 
+	stopClose := context.AfterFunc(ctx, func() { _ = source.Close() })
+	defer stopClose()
 	hasher := sha256.New()
 	writer := io.MultiWriter(target, hasher)
 
@@ -466,3 +536,23 @@ func writeGitBlob(
 		hasher.Sum(nil),
 	), nil
 }
+
+// boundedGitStderr keeps diagnostic output separate from binary stdout and
+// consumes excess stderr without allowing an unbounded allocation.
+type boundedGitStderr struct {
+	data []byte
+}
+
+func (b *boundedGitStderr) Write(p []byte) (int, error) {
+	const limit = 16 << 10
+	n := len(p)
+	if remaining := limit - len(b.data); remaining > 0 {
+		if len(p) > remaining {
+			p = p[:remaining]
+		}
+		b.data = append(b.data, p...)
+	}
+	return n, nil
+}
+
+func (b *boundedGitStderr) String() string { return string(b.data) }

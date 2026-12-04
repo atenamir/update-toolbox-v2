@@ -2,7 +2,7 @@ package patch
 
 import (
 	"archive/tar"
-	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 const (
@@ -25,7 +27,21 @@ const (
 func ExtractVerifiedMultiComponentPackage(
 	bundlePath, destinationDir string,
 ) (BundleManifest, error) {
+	return ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir, nil)
+}
+
+func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir string, protected map[string][]string) (BundleManifest, error) {
+	return ExtractVerifiedMultiComponentPackageContext(context.Background(), bundlePath, destinationDir, protected)
+}
+
+func ExtractVerifiedMultiComponentPackageContext(ctx context.Context, bundlePath, destinationDir string, protected map[string][]string) (BundleManifest, error) {
 	var empty BundleManifest
+	if ctx == nil {
+		return empty, errors.New("context required")
+	}
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
 
 	if strings.TrimSpace(bundlePath) == "" ||
 		strings.TrimSpace(destinationDir) == "" {
@@ -58,19 +74,12 @@ func ExtractVerifiedMultiComponentPackage(
 
 	defer os.RemoveAll(stage)
 
-	f, err := os.Open(bundlePath)
+	stream, err := openBoundedArchiveContext(ctx, bundlePath, maxBundleContentSize+maxTarOverheadBytes)
 	if err != nil {
-		return empty, fmt.Errorf("open bundle: %w", err)
+		return empty, err
 	}
-	defer f.Close()
-
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return empty, fmt.Errorf("open bundle gzip: %w", err)
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
+	defer stream.Close()
+	tr := stream.tar
 
 	packageData, err := readBundleMetadata(
 		tr, "package.json",
@@ -105,6 +114,12 @@ func ExtractVerifiedMultiComponentPackage(
 		manifest.FromVersion != from.Version ||
 		manifest.ToVersion != to.Version {
 		return empty, fmt.Errorf("bundle identity mismatch")
+	}
+
+	if manifest.Target != nil {
+		if err := manifest.Target.Validate(); err != nil {
+			return empty, fmt.Errorf("invalid bundle target: %w", err)
+		}
 	}
 
 	changes, err := GetChangedComponents(releases)
@@ -155,6 +170,10 @@ func ExtractVerifiedMultiComponentPackage(
 				component.Name,
 			)
 		}
+	}
+
+	if err := runtimeconfig.CheckCopySpace(stage, uint64(totalSize)+uint64(len(packageData))+uint64(len(manifestData))); err != nil {
+		return empty, err
 	}
 
 	//================== Metadata is written only into our private staging area ======================
@@ -243,14 +262,7 @@ func ExtractVerifiedMultiComponentPackage(
 		}
 
 		//================== Verify the nested archive, not only its outer hash =======================
-		if err := VerifyPatchArchive(archivePath); err != nil {
-			return empty, fmt.Errorf(
-				"invalid component archive %q: %w",
-				component.Name, err,
-			)
-		}
-
-		inner, err := ReadVerifiedPatchManifest(archivePath)
+		inner, err := ReadVerifiedPatchManifestContext(ctx, archivePath)
 		if err != nil {
 			return empty, fmt.Errorf(
 				"read component manifest %q: %w",
@@ -258,12 +270,8 @@ func ExtractVerifiedMultiComponentPackage(
 			)
 		}
 
-		if inner.FromVersion != component.FromVersion ||
-			inner.ToVersion != component.ToVersion {
-			return empty, fmt.Errorf(
-				"component version mismatch: %q",
-				component.Name,
-			)
+		if err := validateNestedPatchIdentity(manifest.Target, component, inner, protected[component.Name]); err != nil {
+			return empty, err
 		}
 	}
 
@@ -276,7 +284,7 @@ func ExtractVerifiedMultiComponentPackage(
 	}
 
 	// Consume gzip to detect checksum/trailer errors.
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	if err := stream.finish(); err != nil {
 		return empty, fmt.Errorf("invalid gzip stream: %w", err)
 	}
 
@@ -288,6 +296,9 @@ func ExtractVerifiedMultiComponentPackage(
 		return empty, err
 	}
 
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
 	if err := os.Rename(stage, destinationDir); err != nil {
 		return empty, fmt.Errorf(
 			"publish extracted package: %w",

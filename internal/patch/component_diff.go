@@ -2,10 +2,9 @@ package patch
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"fmt"
-	"os/exec"
+	"io"
 	"regexp"
 	"strings"
 )
@@ -24,6 +23,18 @@ var commitIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$`)
 func GetComponentChanges(
 	plan ComponentRepositoryPlan,
 ) ([]ComponentFileChange, error) {
+	return getComponentChanges(plan, nil)
+}
+
+func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]ComponentFileChange, error) {
+	return getComponentChangesContext(context.Background(), plan, extra)
+}
+
+func getComponentChangesContext(ctx context.Context, plan ComponentRepositoryPlan, extra []string) ([]ComponentFileChange, error) {
+	return getComponentChangesWithComposer(ctx, plan, extra, false)
+}
+
+func getComponentChangesWithComposer(ctx context.Context, plan ComponentRepositoryPlan, extra []string, composer bool) ([]ComponentFileChange, error) {
 	if strings.TrimSpace(plan.Name) == "" ||
 		strings.TrimSpace(plan.RepoPath) == "" {
 		return nil, fmt.Errorf("component name and repository are required")
@@ -37,15 +48,14 @@ func GetComponentChanges(
 		)
 	}
 
-	if err := checkGitRepository(plan.RepoPath); err != nil {
+	if err := checkGitRepositoryContext(ctx, plan.RepoPath); err != nil {
 		return nil, fmt.Errorf(
 			"component %q: %w",
 			plan.Name, err,
 		)
 	}
 
-	cmd := exec.Command(
-		"git",
+	output, err := gitOutput(ctx, plan.RepoPath,
 		"diff",
 		"--no-ext-diff",
 		"--no-textconv",
@@ -56,9 +66,6 @@ func GetComponentChanges(
 		plan.ToCommit,
 		"--",
 	)
-	cmd.Dir = plan.RepoPath
-
-	output, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"git diff for %q: %w",
@@ -81,6 +88,9 @@ func GetComponentChanges(
 		)
 	}
 
+	if (len(parts)-1)/2 > maxComponentFiles {
+		return nil, fmt.Errorf("too many Git changes")
+	}
 	changes := make(
 		[]ComponentFileChange,
 		0,
@@ -92,6 +102,10 @@ func GetComponentChanges(
 	for i := 0; i < len(parts)-1; i += 2 {
 		status := string(parts[i])
 		path := string(parts[i+1])
+
+		if configuredProtectedPath(path, extra) {
+			continue
+		}
 
 		if !validPatchPath(path) ||
 			strings.EqualFold(path, "manifest.json") ||
@@ -110,6 +124,12 @@ func GetComponentChanges(
 		}
 		seen[path] = true
 
+		if !composer || (path != "composer.json" && path != "composer.lock") {
+			if err := requireSupportedDependencyChange(path); err != nil {
+				return nil, err
+			}
+		}
+
 		change := ComponentFileChange{
 			Path:   path,
 			Status: status,
@@ -117,7 +137,7 @@ func GetComponentChanges(
 
 		switch status {
 		case "A", "M":
-			hash, err := hashGitFileAtCommit(
+			hash, err := hashGitFileAtCommitContext(ctx,
 				plan.RepoPath,
 				plan.ToCommit,
 				path,
@@ -151,26 +171,16 @@ func GetComponentChanges(
 func hashGitFileAtCommit(
 	repoPath, commit, path string,
 ) (string, error) {
-	cmd := exec.Command(
-		"git",
-		"show",
-		commit+":"+path,
-	)
-	cmd.Dir = repoPath
+	return hashGitFileAtCommitContext(context.Background(), repoPath, commit, path)
+}
 
-	hasher := sha256.New()
-	var stderr bytes.Buffer
-
-	cmd.Stdout = hasher
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf(
-			"git show: %s: %w",
-			strings.TrimSpace(stderr.String()),
-			err,
-		)
+func hashGitFileAtCommitContext(ctx context.Context, repoPath, commit, path string) (string, error) {
+	blob, err := inspectComponentBlobContext(ctx, repoPath, commit, path)
+	if err != nil {
+		return "", err
 	}
-
-	return hex.EncodeToString(hasher.Sum(nil)), nil
+	if blob.size > maxComponentFileSize {
+		return "", fmt.Errorf("target Git blob exceeds file size limit: %q", path)
+	}
+	return writeGitBlobContext(ctx, io.Discard, repoPath, blob)
 }

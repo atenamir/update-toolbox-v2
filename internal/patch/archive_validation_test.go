@@ -108,3 +108,16 @@ func TestInvalidArchiveDoesNotCreateOutput(t *testing.T) {
 		t.Fatal("expected archive creation to fail")
 	}
 }
+
+func TestReservedVersionFileCaseVariants(t *testing.T) {
+	for _, path := range []string{"VERSION.TXT", "Version.txt"} {
+		manifest := PatchManifest{
+			FromVersion: "v1.0.0",
+			ToVersion:   "v1.1.0",
+			Files:       []PatchFile{{Path: path, Status: "D"}},
+		}
+		if err := ValidatePatchManifest(manifest); err == nil {
+			t.Fatalf("reserved version file accepted: %s", path)
+		}
+	}
+}

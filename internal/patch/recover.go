@@ -3,11 +3,11 @@ package patch
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -16,25 +16,31 @@ import (
 func RecoverPatchToCopy(
 	installDir, backupDir string,
 ) (string, error) {
+	return RecoverPatchToCopyWithPolicy(installDir, backupDir, nil)
+}
+
+func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) (string, error) {
 	if strings.TrimSpace(installDir) == "" ||
 		strings.TrimSpace(backupDir) == "" {
 		return "", fmt.Errorf("installation and backup paths are required")
 	}
 
-	manifestPath := filepath.Join(backupDir, "manifest.json")
-
-	data, err := os.ReadFile(manifestPath)
+	// Recover from a private, independently verified snapshot, never mutable source paths.
+	snapshotDir, err := snapshotBackup(backupDir)
 	if err != nil {
-		return "", fmt.Errorf("read backup manifest: %w", err)
+		return "", fmt.Errorf("snapshot recovery backup: %w", err)
+	}
+	defer os.RemoveAll(snapshotDir)
+	modes := make(map[string]uint32)
+	entries := make(map[string]BackupIntegrityFile)
+	var directories []BackupIntegrityDirectory
+	manifest, err := readVerifiedBackupMetadata(snapshotDir, entries, &directories, modes)
+	if err != nil {
+		return "", fmt.Errorf("verify recovery snapshot: %w", err)
 	}
 
-	var manifest PatchManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return "", fmt.Errorf("decode backup manifest: %w", err)
-	}
-
-	if err := ValidatePatchManifest(manifest); err != nil {
-		return "", fmt.Errorf("invalid backup manifest: %w", err)
+	if err := ValidateProtectedManifest(manifest, extra); err != nil {
+		return "", err
 	}
 
 	for _, file := range manifest.Files {
@@ -48,29 +54,7 @@ func RecoverPatchToCopy(
 		return "", fmt.Errorf("check installation: %w", err)
 	}
 
-	versionData, err := os.ReadFile(
-		filepath.Join(installDir, "version.txt"),
-	)
-	if err != nil {
-		return "", fmt.Errorf("read installed version: %w", err)
-	}
-
-	installedVersion := strings.TrimSpace(string(versionData))
-	if installedVersion != manifest.ToVersion {
-		return "", fmt.Errorf(
-			"recovery requires version %q, installed version is %q",
-			manifest.ToVersion,
-			installedVersion,
-		)
-	}
-
-	installed, err := os.OpenRoot(installDir)
-	if err != nil {
-		return "", fmt.Errorf("open installation: %w", err)
-	}
-	defer installed.Close()
-
-	backupFilesPath := filepath.Join(backupDir, "files")
+	backupFilesPath := filepath.Join(snapshotDir, "files")
 	needsBackupFiles := false
 	for _, file := range manifest.Files {
 		if file.Status == "M" || file.Status == "D" {
@@ -94,15 +78,6 @@ func RecoverPatchToCopy(
 		defer backup.Close()
 	}
 
-	//================ Verify every operation before creating the recovery copy ==================
-	if err := checkRecoveryTargets(
-		installed,
-		backup,
-		manifest,
-	); err != nil {
-		return "", fmt.Errorf("recovery preflight: %w", err)
-	}
-
 	workDir, err := os.MkdirTemp("", "toolbox-recover-*")
 	if err != nil {
 		return "", fmt.Errorf("create recovery workspace: %w", err)
@@ -116,7 +91,7 @@ func RecoverPatchToCopy(
 	}()
 
 	recoveredDir := filepath.Join(workDir, "installation")
-	if err := os.CopyFS(recoveredDir, os.DirFS(installDir)); err != nil {
+	if err := copyInstallationSnapshot(installDir, recoveredDir); err != nil {
 		return "", fmt.Errorf("copy installation: %w", err)
 	}
 
@@ -125,7 +100,31 @@ func RecoverPatchToCopy(
 		return "", fmt.Errorf("open recovery copy: %w", err)
 	}
 	defer recovered.Close()
+	// Validate the installation copy actually used for recovery, not an
+	// earlier view of the mutable source tree.
+	versionData, err := readBackupRegularFile(recovered, "version.txt", 4096)
+	if err != nil {
+		return "", fmt.Errorf("read installed version: %w", err)
+	}
+	if strings.TrimSpace(string(versionData)) != manifest.ToVersion {
+		return "", fmt.Errorf("recovery requires installed version %q", manifest.ToVersion)
+	}
+	if manifest.Composer != nil {
+		if err := verifyComposerTree(recovered, manifest.Composer.TargetTreeSHA256); err != nil {
+			return "", err
+		}
+	}
+	if err := checkRecoveryTargets(recovered, backup, manifest); err != nil {
+		return "", fmt.Errorf("recovery preflight: %w", err)
+	}
 
+	plan, err := planPathTransitions(recovered, manifest.Files, true)
+	if err != nil {
+		return "", err
+	}
+	if err := plan.remove(recovered); err != nil {
+		return "", err
+	}
 	for _, file := range manifest.Files {
 		relativePath, err := filepath.Localize(file.Path)
 		if err != nil {
@@ -133,17 +132,13 @@ func RecoverPatchToCopy(
 		}
 
 		switch file.Status {
-		case "A":
-			if err := recovered.Remove(relativePath); err != nil {
-				return "", fmt.Errorf(
-					"remove added file %q: %w",
-					file.Path, err,
-				)
-			}
-
 		case "M", "D":
+			mode, ok := modes[file.Path]
+			if !ok {
+				mode = 0600 // legacy lab backup without permission metadata
+			}
 			if err := restoreBackupFile(
-				backup, recovered, relativePath,
+				backup, recovered, relativePath, entries[file.Path], os.FileMode(mode),
 			); err != nil {
 				return "", fmt.Errorf(
 					"restore %q: %w",
@@ -153,6 +148,30 @@ func RecoverPatchToCopy(
 		}
 	}
 
+	// Directory-to-file compensation recreates the old directory tree.
+	// Restore its original local metadata after all children are populated.
+	for _, entry := range directories {
+		dir, err := recovered.Open(filepath.FromSlash(entry.Path))
+		if err != nil {
+			return "", err
+		}
+		err = applyOwnership(dir, entry.Owner)
+		if err == nil {
+			err = dir.Chmod(os.FileMode(entry.Mode))
+		}
+		closeErr := dir.Close()
+		if err != nil {
+			return "", err
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+	}
+	if manifest.Composer != nil {
+		if err := verifyComposerTree(recovered, manifest.Composer.SourceTreeSHA256); err != nil {
+			return "", err
+		}
+	}
 	//============ Change version only after restoring all files ====================
 	if err := recovered.WriteFile(
 		"version.txt",
@@ -194,6 +213,9 @@ func checkRecoveryTargets(
 				return fmt.Errorf("hash %q: %w", file.Path, err)
 			}
 
+			if manifest.FormatVersion == 2 && runtime.GOOS != "windows" && uint32(info.Mode().Perm())&0100 != targetPatchMode(file)&0100 {
+				return fmt.Errorf("installed executable mode changed since patch: %q", file.Path)
+			}
 			if currentHash != file.SHA256 {
 				return fmt.Errorf(
 					"installed file changed since patch: %q",
@@ -201,17 +223,6 @@ func checkRecoveryTargets(
 				)
 			}
 
-		case "D":
-			_, err := installed.Lstat(relativePath)
-			if err == nil {
-				return fmt.Errorf(
-					"deleted file exists again: %q",
-					file.Path,
-				)
-			}
-			if !os.IsNotExist(err) {
-				return fmt.Errorf("inspect deleted file %q: %w", file.Path, err)
-			}
 		}
 
 		if file.Status == "M" || file.Status == "D" {
@@ -240,26 +251,8 @@ func checkRecoveryTargets(
 
 // ============= hashRootFile calculates the SHA256 of an installed file ====================
 func hashRootFile(root *os.Root, relativePath string) (string, error) {
-	file, err := root.Open(relativePath)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-
-	info, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("not a regular file")
-	}
-
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
-		return "", err
-	}
-
-	return hex.EncodeToString(hasher.Sum(nil)), nil
+	digest, _, err := backupFileDigest(root, relativePath)
+	return digest, err
 }
 
 // ================ restoreBackupFile copies one old file back into ===================
@@ -268,6 +261,8 @@ func restoreBackupFile(
 	backup *os.Root,
 	installed *os.Root,
 	relativePath string,
+	expected BackupIntegrityFile,
+	mode os.FileMode,
 ) error {
 	info, err := backup.Lstat(relativePath)
 	if err != nil {
@@ -287,8 +282,8 @@ func restoreBackupFile(
 	if err != nil {
 		return err
 	}
-	if !openedInfo.Mode().IsRegular() {
-		return fmt.Errorf("opened backup is not a regular file")
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) || openedInfo.Size() != info.Size() || openedInfo.Size() != expected.Size || expected.Size < 0 || expected.Size > maxBackupSnapshotBytes {
+		return fmt.Errorf("backup identity or size mismatch")
 	}
 
 	if err := installed.MkdirAll(
@@ -315,7 +310,22 @@ func restoreBackupFile(
 		return err
 	}
 
-	_, copyErr := io.Copy(target, source)
+	h := sha256.New()
+	_, copyErr := io.CopyN(io.MultiWriter(target, h), source, expected.Size)
+	if copyErr == nil {
+		var extra [1]byte
+		if n, err := source.Read(extra[:]); n != 0 || err != io.EOF {
+			copyErr = fmt.Errorf("backup changed during restore")
+		} else if hex.EncodeToString(h.Sum(nil)) != expected.SHA256 {
+			copyErr = fmt.Errorf("restored bytes do not match verified backup hash")
+		}
+	}
+	if copyErr == nil {
+		copyErr = applyOwnership(target, expected.Owner)
+	}
+	if copyErr == nil {
+		copyErr = target.Chmod(mode)
+	}
 	if copyErr == nil {
 		copyErr = target.Sync()
 	}

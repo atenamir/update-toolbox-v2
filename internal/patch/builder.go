@@ -1,22 +1,32 @@
 package patch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 type PatchManifest struct {
-	FromVersion string      `json:"from_version"`
-	ToVersion   string      `json:"to_version"`
-	Files       []PatchFile `json:"files"`
+	FormatVersion int                   `json:"format_version,omitempty"`
+	FromVersion   string                `json:"from_version"`
+	ToVersion     string                `json:"to_version"`
+	Files         []PatchFile           `json:"files"`
+	Target        *runtimeconfig.Target `json:"target,omitempty"`
+	Composer      *ComposerTransition   `json:"composer,omitempty"`
 }
 
 type PatchFile struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
-	SHA256 string `json:"sha256,omitempty"`
+	Path         string `json:"path"`
+	Status       string `json:"status"`
+	SHA256       string `json:"sha256,omitempty"`
+	Mode         uint32 `json:"mode,omitempty"`
+	SourceSHA256 string `json:"source_sha256,omitempty"`
+	SourceMode   uint32 `json:"source_mode,omitempty"`
 }
 
 // BuildPatchManifest creates a list of changed files.
@@ -44,6 +54,10 @@ func BuildPatchManifest(
 
 // ValidateChangedFiles checks paths, statuses and duplicates.
 func ValidateChangedFiles(files []ChangedFile) error {
+	return validateChangedFilesWithComposer(files, false)
+}
+
+func validateChangedFilesWithComposer(files []ChangedFile, composer bool) error {
 	seen := make(map[string]bool, len(files))
 
 	for _, file := range files {
@@ -52,14 +66,25 @@ func ValidateChangedFiles(files []ChangedFile) error {
 		}
 
 		// manifest.json is reserved for package metadata.
-		if file.Path == "manifest.json" {
+		if strings.EqualFold(file.Path, "manifest.json") {
 			return fmt.Errorf("reserved patch path %q", file.Path)
 		}
 
-		if seen[file.Path] {
+		if !composer || !vendorPathAllowed(file.Path) {
+			if err := requireSupportedDependencyChange(file.Path); err != nil {
+				return err
+			}
+		}
+
+		if protectedPatchPath(file.Path) {
+			return fmt.Errorf("protected patch path %q", file.Path)
+		}
+
+		key := strings.ToLower(file.Path)
+		if seen[key] {
 			return fmt.Errorf("duplicate patch path %q", file.Path)
 		}
-		seen[file.Path] = true
+		seen[key] = true
 
 		switch file.Status {
 		case "A", "M", "D":
@@ -109,29 +134,35 @@ func BuildPatchManifestWithHashes(
 		changedFiles,
 	)
 
+	manifest.FormatVersion = 2
+	fromCommit, err := ResolveTag(repoPath, fromVersion)
+	if err != nil {
+		return PatchManifest{}, err
+	}
+	toCommit, err := ResolveTag(repoPath, toVersion)
+	if err != nil {
+		return PatchManifest{}, err
+	}
 	for i := range manifest.Files {
 		file := &manifest.Files[i]
-
-		switch file.Status {
-		case "A", "M":
-			data, err := GetFileAtTag(
-				repoPath,
-				toVersion,
-				file.Path,
-			)
-			if err != nil {
-				return PatchManifest{}, fmt.Errorf(
-					"read changed file %q: %w",
-					file.Path,
-					err,
-				)
+		if file.Status == "M" || file.Status == "D" {
+			if err := setSourceIdentity(file, repoPath, fromCommit); err != nil {
+				return PatchManifest{}, err
 			}
-
-			file.SHA256 = CalculateSHA256(data)
-
-		case "D":
-			// Deleted files have no content in target.
-			file.SHA256 = ""
+		}
+		if file.Status == "A" || file.Status == "M" {
+			blob, err := inspectComponentBlob(repoPath, toCommit, file.Path)
+			if err != nil {
+				return PatchManifest{}, err
+			}
+			if blob.size > maxComponentFileSize {
+				return PatchManifest{}, fmt.Errorf("target blob exceeds size limit: %q", file.Path)
+			}
+			file.SHA256, err = writeGitBlob(io.Discard, repoPath, blob)
+			if err != nil {
+				return PatchManifest{}, err
+			}
+			file.Mode = uint32(blob.mode)
 		}
 	}
 
@@ -159,5 +190,28 @@ func WritePatchManifest(
 		)
 	}
 
+	return nil
+}
+
+// setSourceIdentity uses a pinned Git blob, not the working tree or a
+// movable tag. Git records executable status, not deployment ownership.
+func setSourceIdentity(file *PatchFile, repoPath, commit string) error {
+	return setSourceIdentityContext(context.Background(), file, repoPath, commit)
+}
+
+func setSourceIdentityContext(ctx context.Context, file *PatchFile, repoPath, commit string) error {
+	blob, err := inspectComponentBlobContext(ctx, repoPath, commit, file.Path)
+	if err != nil {
+		return fmt.Errorf("inspect source %q: %w", file.Path, err)
+	}
+	if blob.size > maxComponentFileSize {
+		return fmt.Errorf("source blob exceeds size limit: %q", file.Path)
+	}
+	digest, err := writeGitBlobContext(ctx, io.Discard, repoPath, blob)
+	if err != nil {
+		return fmt.Errorf("hash source %q: %w", file.Path, err)
+	}
+	file.SourceSHA256 = digest
+	file.SourceMode = uint32(blob.mode)
 	return nil
 }

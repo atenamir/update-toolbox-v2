@@ -1,0 +1,17 @@
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: lab-root-only
+      MARIADB_DATABASE: toolbox_lab
+      MARIADB_USER: toolbox_lab
+      MARIADB_PASSWORD: lab-user-only
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    volumes:
+      - lab-db:/var/lib/mysql
+volumes:
+  lab-db:

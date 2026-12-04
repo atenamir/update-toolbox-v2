@@ -2,12 +2,16 @@ package patch
 
 import (
 	"archive/tar"
-	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
 // ================== ApplyPatchToCopy applies a verified patch to a separate ==================
@@ -15,7 +19,10 @@ import (
 func ApplyPatchToCopy(
 	archivePath, installDir string,
 ) (updatedPath, backupPath string, err error) {
+	return ApplyPatchToCopyWithPolicy(archivePath, installDir, nil)
+}
 
+func ApplyPatchToCopyWithPolicy(archivePath, installDir string, extra []string) (updatedPath, backupPath string, err error) {
 	if strings.TrimSpace(archivePath) == "" {
 		return "", "", fmt.Errorf("patch path is required")
 	}
@@ -29,11 +36,12 @@ func ApplyPatchToCopy(
 	}
 
 	complete := false
+	var createdBackup string
 	defer func() {
 		if !complete {
 			_ = os.RemoveAll(workDir)
-			if backupPath != "" {
-				_ = os.RemoveAll(backupPath)
+			if createdBackup != "" {
+				_ = os.RemoveAll(createdBackup)
 			}
 		}
 	}()
@@ -54,17 +62,24 @@ func ApplyPatchToCopy(
 		return "", "", fmt.Errorf("verify patch: %w", err)
 	}
 
+	if err := ValidateProtectedManifest(manifest, extra); err != nil {
+		return "", "", err
+	}
+
 	//============== Disallow symlinks in this lab installation ========================
+	if manifest.Target != nil {
+		if err := runtimeconfig.Compatible(*manifest.Target, runtimeconfig.DetectHost()); err != nil {
+			return "", "", fmt.Errorf("incompatible patch target: %w", err)
+		}
+	}
+
 	if err := checkInstallationFiles(installDir); err != nil {
 		return "", "", err
 	}
 
 	updatedDir := filepath.Join(workDir, "installation")
 
-	if err := os.CopyFS(
-		updatedDir,
-		os.DirFS(installDir),
-	); err != nil {
+	if err := copyInstallationSnapshot(installDir, updatedDir); err != nil {
 		return "", "", fmt.Errorf("copy installation: %w", err)
 	}
 
@@ -92,6 +107,7 @@ func ApplyPatchToCopy(
 	if err != nil {
 		return "", "", fmt.Errorf("create backup: %w", err)
 	}
+	createdBackup = backupDir
 	backupPath = backupDir
 
 	//================== Apply added, modified and deleted files ==================
@@ -103,6 +119,11 @@ func ApplyPatchToCopy(
 		return "", "", fmt.Errorf("apply patch files: %w", err)
 	}
 
+	if manifest.Composer != nil {
+		if err := verifyComposerTree(installed, manifest.Composer.TargetTreeSHA256); err != nil {
+			return "", "", err
+		}
+	}
 	//================= Update version only after all file operations succeed ===================
 	if err := installed.WriteFile(
 		"version.txt",
@@ -122,36 +143,9 @@ func ApplyPatchToCopy(
 // ======== copyPatchSnapshot streams the patch to a private file ====================
 // ============== Unlike os.ReadFile, it does not load the entire archive into RAM =======================
 func copyPatchSnapshot(sourcePath, targetPath string) error {
-	source, err := os.Open(sourcePath)
-	if err != nil {
-		return fmt.Errorf("open patch: %w", err)
+	if err := copyBundleForInspection(sourcePath, targetPath); err != nil {
+		return fmt.Errorf("copy patch snapshot: %w", err)
 	}
-	defer source.Close()
-
-	target, err := os.OpenFile(
-		targetPath,
-		os.O_WRONLY|os.O_CREATE|os.O_EXCL,
-		0600,
-	)
-	if err != nil {
-		return fmt.Errorf("create patch snapshot: %w", err)
-	}
-
-	_, copyErr := io.Copy(target, source)
-
-	if copyErr == nil {
-		copyErr = target.Sync()
-	}
-
-	closeErr := target.Close()
-
-	if copyErr != nil {
-		return fmt.Errorf("copy patch snapshot: %w", copyErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("close patch snapshot: %w", closeErr)
-	}
-
 	return nil
 }
 
@@ -200,7 +194,18 @@ func checkApplyTargets(
 		return err
 	}
 
+	if manifest.Composer != nil {
+		if err := verifyComposerTree(installed, manifest.Composer.SourceTreeSHA256); err != nil {
+			return err
+		}
+	}
+	if _, err := planPathTransitions(installed, manifest.Files, false); err != nil {
+		return err
+	}
 	for _, file := range manifest.Files {
+		if file.Status == "A" {
+			continue
+		}
 		relativePath, err := filepath.Localize(file.Path)
 		if err != nil {
 			return err
@@ -209,21 +214,6 @@ func checkApplyTargets(
 		info, statErr := installed.Lstat(relativePath)
 
 		switch file.Status {
-		case "A":
-			if statErr == nil {
-				return fmt.Errorf(
-					"added file already exists: %q",
-					file.Path,
-				)
-			}
-			if !os.IsNotExist(statErr) {
-				return fmt.Errorf(
-					"inspect %q: %w",
-					file.Path,
-					statErr,
-				)
-			}
-
 		case "M", "D":
 			if statErr != nil {
 				return fmt.Errorf(
@@ -237,6 +227,11 @@ func checkApplyTargets(
 					"expected regular file: %q",
 					file.Path,
 				)
+			}
+			if manifest.FormatVersion == 2 {
+				if err := checkSourceIdentity(installed, relativePath, info, file); err != nil {
+					return err
+				}
 			}
 
 		default:
@@ -258,24 +253,25 @@ func applyArchiveFiles(
 	manifest PatchManifest,
 ) error {
 
-	archive, err := os.Open(archivePath)
+	stream, err := openBoundedArchive(archivePath, maxArchiveSize+maxTarOverheadBytes)
 	if err != nil {
 		return err
 	}
-	defer archive.Close()
+	defer stream.Close()
 
-	gz, err := gzip.NewReader(archive)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-
-	actions := make(map[string]string, len(manifest.Files))
+	actions := make(map[string]PatchFile, len(manifest.Files))
 	for _, file := range manifest.Files {
-		actions[file.Path] = file.Status
+		actions[file.Path] = file
 	}
 
-	tr := tar.NewReader(gz)
+	plan, err := planPathTransitions(root, manifest.Files, false)
+	if err != nil {
+		return err
+	}
+	if err := plan.remove(root); err != nil {
+		return err
+	}
+	tr := stream.tar
 	written := make(map[string]bool)
 
 	for {
@@ -311,7 +307,8 @@ func applyArchiveFiles(
 			"files/",
 		)
 
-		status := actions[patchPath]
+		entry := actions[patchPath]
+		status := entry.Status
 		if status != "A" && status != "M" {
 			return fmt.Errorf(
 				"unexpected patch file %q",
@@ -357,7 +354,17 @@ func applyArchiveFiles(
 			)
 		}
 
-		_, copyErr := io.CopyN(target, tr, header.Size)
+		hasher := sha256.New()
+		_, copyErr := io.CopyN(io.MultiWriter(target, hasher), tr, header.Size)
+		if copyErr == nil && (hex.EncodeToString(hasher.Sum(nil)) != entry.SHA256 || header.Mode != int64(targetPatchMode(entry))) {
+			copyErr = fmt.Errorf("applied bytes or mode differ from verified archive: %q", patchPath)
+		}
+		if copyErr == nil {
+			copyErr = target.Chmod(os.FileMode(header.Mode))
+		}
+		if copyErr == nil {
+			copyErr = target.Sync()
+		}
 		closeErr := target.Close()
 
 		if copyErr != nil {
@@ -378,31 +385,30 @@ func applyArchiveFiles(
 		written[patchPath] = true
 	}
 
+	if err := stream.finish(); err != nil {
+		return err
+	}
 	for _, file := range manifest.Files {
-		relativePath, err := filepath.Localize(file.Path)
-		if err != nil {
-			return err
-		}
-
-		switch file.Status {
-		case "A", "M":
-			if !written[file.Path] {
-				return fmt.Errorf(
-					"missing patch content for %q",
-					file.Path,
-				)
-			}
-
-		case "D":
-			if err := root.Remove(relativePath); err != nil {
-				return fmt.Errorf(
-					"delete %q: %w",
-					file.Path,
-					err,
-				)
-			}
+		if file.Status != "D" && !written[file.Path] {
+			return fmt.Errorf("missing patch content for %q", file.Path)
 		}
 	}
 
+	return nil
+}
+
+// Git's mode tracks the owner executable bit; customer permission and
+// ownership policy is independent of the Git tree's conventional 0644/0755.
+func checkSourceIdentity(root *os.Root, path string, info os.FileInfo, file PatchFile) error {
+	digest, err := hashRootFile(root, path)
+	if err != nil {
+		return fmt.Errorf("hash installed source %q: %w", file.Path, err)
+	}
+	if digest != file.SourceSHA256 {
+		return fmt.Errorf("source file drift: %q", file.Path)
+	}
+	if runtime.GOOS != "windows" && uint32(info.Mode().Perm())&0100 != file.SourceMode&0100 {
+		return fmt.Errorf("source executable mode drift: %q", file.Path)
+	}
 	return nil
 }
