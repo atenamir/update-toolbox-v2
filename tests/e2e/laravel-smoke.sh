@@ -45,7 +45,7 @@ repo="$LARAVEL_FIXTURE_ROOT/release-repo"
 mkdir "$source_tree" "$repo"
 cp "$LARAVEL_FIXTURE_ROOT/app/composer.json" "$LARAVEL_FIXTURE_ROOT/app/composer.lock" "$source_tree/"
 cp -R "$LARAVEL_FIXTURE_ROOT/app/vendor" "$source_tree/vendor"
-printf 'v1.0.0\\n' > "$source_tree/version.txt"
+printf 'v1.0.0\n' > "$source_tree/version.txt"
 cp "$source_tree/composer.json" "$source_tree/composer.lock" "$repo/"
 git -C "$repo" init -q
 git -C "$repo" config user.name Fixture
