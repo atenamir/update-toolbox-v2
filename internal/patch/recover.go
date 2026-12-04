@@ -32,7 +32,8 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 	defer os.RemoveAll(snapshotDir)
 	modes := make(map[string]uint32)
 	entries := make(map[string]BackupIntegrityFile)
-	manifest, err := readVerifiedBackupEntries(snapshotDir, entries, modes)
+	var directories []BackupIntegrityDirectory
+	manifest, err := readVerifiedBackupMetadata(snapshotDir, entries, &directories, modes)
 	if err != nil {
 		return "", fmt.Errorf("verify recovery snapshot: %w", err)
 	}
@@ -141,6 +142,17 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 		}
 	}
 
+	// Directory-to-file compensation recreates the old directory tree.
+	// Restore its original local metadata after all children are populated.
+	for _,entry:=range directories {
+		dir,err:=recovered.Open(filepath.FromSlash(entry.Path))
+		if err!=nil { return "",err }
+		err=applyOwnership(dir,entry.Owner)
+		if err==nil { err=dir.Chmod(os.FileMode(entry.Mode)) }
+		closeErr:=dir.Close()
+		if err!=nil { return "",err }
+		if closeErr!=nil { return "",closeErr }
+	}
 	//============ Change version only after restoring all files ====================
 	if err := recovered.WriteFile(
 		"version.txt",

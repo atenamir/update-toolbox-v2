@@ -2,6 +2,8 @@ package patch
 
 import (
 	"archive/tar"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -247,9 +249,9 @@ func applyArchiveFiles(
 	}
 	defer stream.Close()
 
-	actions := make(map[string]string, len(manifest.Files))
+	actions := make(map[string]PatchFile, len(manifest.Files))
 	for _, file := range manifest.Files {
-		actions[file.Path] = file.Status
+		actions[file.Path] = file
 	}
 
 	plan, err := planPathTransitions(root, manifest.Files, false)
@@ -295,7 +297,8 @@ func applyArchiveFiles(
 			"files/",
 		)
 
-		status := actions[patchPath]
+		entry := actions[patchPath]
+		status := entry.Status
 		if status != "A" && status != "M" {
 			return fmt.Errorf(
 				"unexpected patch file %q",
@@ -341,10 +344,15 @@ func applyArchiveFiles(
 			)
 		}
 
-		_, copyErr := io.CopyN(target, tr, header.Size)
+		hasher:=sha256.New()
+		_, copyErr := io.CopyN(io.MultiWriter(target,hasher), tr, header.Size)
+		if copyErr==nil && (hex.EncodeToString(hasher.Sum(nil))!=entry.SHA256 || header.Mode!=int64(targetPatchMode(entry))) {
+			copyErr=fmt.Errorf("applied bytes or mode differ from verified archive: %q",patchPath)
+		}
 		if copyErr == nil {
 			copyErr = target.Chmod(os.FileMode(header.Mode))
 		}
+		if copyErr==nil { copyErr=target.Sync() }
 		closeErr := target.Close()
 
 		if copyErr != nil {

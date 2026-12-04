@@ -73,6 +73,15 @@ func CreateBackupAt(
 		}
 	}()
 
+	plan, err := planPathTransitions(installed, manifest.Files, false)
+	if err != nil { return "",err }
+	directories := make([]BackupIntegrityDirectory,0,len(plan.dirs))
+	for _,name:=range plan.dirs {
+		info,err:=installed.Lstat(name)
+		if err!=nil { return "",err }
+		if !info.IsDir() { return "",fmt.Errorf("transition directory changed: %q",name) }
+		directories=append(directories,BackupIntegrityDirectory{Path:filepath.ToSlash(name),Mode:uint32(info.Mode().Perm()),Owner:readOwnership(info)})
+	}
 	modes := make(map[string]uint32)
 	owners := make(map[string]*fileOwnership)
 	for _, file := range manifest.Files {
@@ -119,7 +128,7 @@ func CreateBackupAt(
 		return "", fmt.Errorf("save backup manifest: %w", err)
 	}
 
-	if err := makeBackupIntegrityIndexWithOwners(backupDir, manifest, modes, owners); err != nil {
+	if err := makeBackupIntegrityIndexWithOwners(backupDir, manifest, modes, owners, directories); err != nil {
 		return "", fmt.Errorf("write backup integrity index: %w", err)
 	}
 	if err := VerifyBackupIntegrity(backupDir); err != nil {
