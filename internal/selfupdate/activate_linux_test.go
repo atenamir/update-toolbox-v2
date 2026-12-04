@@ -81,12 +81,31 @@ func TestActivateRejectsUnsignedReleaseBeforeStopping(t *testing.T) {
 	}
 }
 
-func TestActivateRecoversFailedInitialFence(t *testing.T){
-	pub,priv,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
-	r:=Release{From:"1.0.0",To:"1.1.0",OS:"linux",Arch:runtime.GOARCH,SHA256:fmt.Sprintf("%x",sha256.Sum256([]byte("new")))}
-	sig,err:=Sign(r,priv.Seed());if err!=nil{t.Fatal(err)}
-	fences,starts:=0,0
-	hooks:=Supervisor{Stop:func(context.Context)error{return nil},ConfirmStopped:func(context.Context)error{fences++;if fences==1{return errors.New("first fence failed")};return nil},Start:func(context.Context)error{starts++;return nil},Health:func(context.Context,string)error{if starts==0{return errors.New("stopped")};return nil}}
-	_,err=Activate(context.Background(),filepath.Join(t.TempDir(),"toolbox"),"unused",r.From,hex.EncodeToString(pub),r,sig,hooks)
-	if err==nil||fences!=2||starts!=1{t.Fatalf("expected failed update and recovered service: %v %d %d",err,fences,starts)}
+func TestActivateRecoversFailedInitialFence(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Release{From: "1.0.0", To: "1.1.0", OS: "linux", Arch: runtime.GOARCH, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("new")))}
+	sig, err := Sign(r, priv.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fences, starts := 0, 0
+	hooks := Supervisor{Stop: func(context.Context) error { return nil }, ConfirmStopped: func(context.Context) error {
+		fences++
+		if fences == 1 {
+			return errors.New("first fence failed")
+		}
+		return nil
+	}, Start: func(context.Context) error { starts++; return nil }, Health: func(context.Context, string) error {
+		if starts == 0 {
+			return errors.New("stopped")
+		}
+		return nil
+	}}
+	_, err = Activate(context.Background(), filepath.Join(t.TempDir(), "toolbox"), "unused", r.From, hex.EncodeToString(pub), r, sig, hooks)
+	if err == nil || fences != 2 || starts != 1 {
+		t.Fatalf("expected failed update and recovered service: %v %d %d", err, fences, starts)
+	}
 }

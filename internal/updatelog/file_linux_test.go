@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 	"testing"
+	"time"
 )
 
 func TestRotationBoundedAndConcurrent(t *testing.T) {
@@ -100,12 +100,23 @@ func TestRejectUnsafeLogFiles(t *testing.T) {
 	}
 }
 
-func TestLogLockTimeout(t *testing.T){
-	path:=filepath.Join(t.TempDir(),"updatetoolbox.log")
-	l,err:=Open(path,4096,2);if err!=nil{t.Fatal(err)}
-	f,err:=os.OpenFile(path+".lock",os.O_RDWR,0600);if err!=nil{t.Fatal(err)};defer f.Close()
-	if err:=syscall.Flock(int(f.Fd()),syscall.LOCK_EX);err!=nil{t.Fatal(err)}
-	defer syscall.Flock(int(f.Fd()),syscall.LOCK_UN)
-	start:=time.Now()
-	if err:=l.Append("blocked");err==nil||time.Since(start)>4*time.Second{t.Fatalf("expected bounded lock failure: %v",err)}
+func TestLogLockTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updatetoolbox.log")
+	l, err := Open(path, 4096, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path+".lock", os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	start := time.Now()
+	if err := l.Append("blocked"); err == nil || time.Since(start) > 4*time.Second {
+		t.Fatalf("expected bounded lock failure: %v", err)
+	}
 }

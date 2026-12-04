@@ -35,12 +35,20 @@ func RestoreStorageToCopy(ctx context.Context, backupDir string) (string, error)
 		return "", err
 	}
 	var bytes uint64
-	for _,entry:=range manifest.Files{
-		if entry.Path=="database.sql"{continue}
-		if entry.Size<0 || uint64(entry.Size)>^uint64(0)-bytes{_ = os.RemoveAll(destDir);return "",fmt.Errorf("invalid restore size")}
-		bytes+=uint64(entry.Size)
+	for _, entry := range manifest.Files {
+		if entry.Path == "database.sql" {
+			continue
+		}
+		if entry.Size < 0 || uint64(entry.Size) > ^uint64(0)-bytes {
+			_ = os.RemoveAll(destDir)
+			return "", fmt.Errorf("invalid restore size")
+		}
+		bytes += uint64(entry.Size)
 	}
-	if err:=runtimeconfig.CheckCopySpace(destDir,bytes);err!=nil{_ = os.RemoveAll(destDir);return "",err}
+	if err := runtimeconfig.CheckCopySpace(destDir, bytes); err != nil {
+		_ = os.RemoveAll(destDir)
+		return "", err
+	}
 	complete := false
 	defer func() {
 		if !complete {

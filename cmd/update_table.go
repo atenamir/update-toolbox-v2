@@ -13,12 +13,12 @@ import (
 // updateTable streams a framed support view without holding the entire update
 // in memory, clearing the screen, or changing the machine-readable output.
 type updateTable struct {
-	w       io.Writer
-	color   bool
-	started bool
-	showID  bool
+	w            io.Writer
+	color        bool
+	started      bool
+	showID       bool
 	eventColumns int
-	compact bool
+	compact      bool
 }
 
 const (
@@ -28,12 +28,16 @@ const (
 )
 
 func newUpdateTable(w io.Writer) *updateTable {
-	t := &updateTable{w: w,eventColumns:eventWidth}
-	if f,ok:=w.(*os.File);ok{
-		if info,err:=f.Stat();err==nil&&info.Mode()&os.ModeCharDevice!=0 {
-			width:=terminalColumns(f)
-			if width==0{width,_=strconv.Atoi(os.Getenv("COLUMNS"))}
-			if width>0{t.fit(width)}
+	t := &updateTable{w: w, eventColumns: eventWidth}
+	if f, ok := w.(*os.File); ok {
+		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			width := terminalColumns(f)
+			if width == 0 {
+				width, _ = strconv.Atoi(os.Getenv("COLUMNS"))
+			}
+			if width > 0 {
+				t.fit(width)
+			}
 		}
 	}
 	if f, ok := w.(*os.File); ok && os.Getenv("TERM") != "dumb" {
@@ -53,12 +57,17 @@ func (t *updateTable) paint(s, code string) string {
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
 }
 
-func (t *updateTable) fit(width int){
-	if width<62 {t.compact=true;return}
-	t.eventColumns=min(eventWidth,width-dateWidth-levelWidth-10)
+func (t *updateTable) fit(width int) {
+	if width < 62 {
+		t.compact = true
+		return
+	}
+	t.eventColumns = min(eventWidth, width-dateWidth-levelWidth-10)
 }
 func (t *updateTable) border() {
-	if t.compact{return}
+	if t.compact {
+		return
+	}
 	_, _ = fmt.Fprintln(t.w, t.paint("+"+strings.Repeat("-", dateWidth+2)+"+"+strings.Repeat("-", levelWidth+2)+"+"+strings.Repeat("-", t.eventColumns+2)+"+", "34"))
 }
 func (t *updateTable) begin() {
@@ -66,7 +75,10 @@ func (t *updateTable) begin() {
 		return
 	}
 	t.started = true
-	if t.compact{_,_=fmt.Fprintln(t.w,"Update Toolbox V2");return}
+	if t.compact {
+		_, _ = fmt.Fprintln(t.w, "Update Toolbox V2")
+		return
+	}
 	inner := dateWidth + levelWidth + t.eventColumns + 8
 	title := "Update Toolbox V2"
 	left := (inner - len(title)) / 2
@@ -102,7 +114,10 @@ func (t *updateTable) WriteLine(line string) {
 	case "SUCCESS":
 		code = "32"
 	}
-	if t.compact{_,_=fmt.Fprintln(t.w,t.paint(at+" ["+level+"] "+message,code));return}
+	if t.compact {
+		_, _ = fmt.Fprintln(t.w, t.paint(at+" ["+level+"] "+message, code))
+		return
+	}
 	for i, part := range wrapEvent(message, t.eventColumns) {
 		if i > 0 {
 			at = ""

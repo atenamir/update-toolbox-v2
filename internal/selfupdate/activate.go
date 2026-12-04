@@ -55,11 +55,15 @@ func Activate(ctx context.Context, target, candidate, installed, key string, r R
 		// Stop may have succeeded even when confirmation failed. First
 		// check the untouched old service; otherwise retry the fence before
 		// starting it. Never start a second service with an uncertain fence.
-		recovery,cancel:=context.WithTimeout(context.WithoutCancel(ctx),5*time.Minute)
+		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
-		if healthErr:=s.Health(recovery,r.From);healthErr==nil{return Receipt{},err}
-		if fenceErr:=s.stopAndFence(recovery);fenceErr!=nil{return Receipt{},errors.Join(err,fenceErr)}
-		return Receipt{},errors.Join(err,s.startAndVerify(recovery,r.From))
+		if healthErr := s.Health(recovery, r.From); healthErr == nil {
+			return Receipt{}, err
+		}
+		if fenceErr := s.stopAndFence(recovery); fenceErr != nil {
+			return Receipt{}, errors.Join(err, fenceErr)
+		}
+		return Receipt{}, errors.Join(err, s.startAndVerify(recovery, r.From))
 	}
 	receipt, err := Install(ctx, target, candidate, installed, key, r, sig)
 	if err == nil {

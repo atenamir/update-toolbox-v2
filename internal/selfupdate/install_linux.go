@@ -174,7 +174,9 @@ func publishReceipt(target string, r Receipt) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	if err:=os.Link(f.Name(),receiptPath(target));err!=nil{return err}
+	if err := os.Link(f.Name(), receiptPath(target)); err != nil {
+		return err
+	}
 	return syncDir(filepath.Dir(target))
 }
 
@@ -297,9 +299,11 @@ func Rollback(ctx context.Context, target string) error {
 		return err
 	}
 	current, err := digest(ctx, target)
-	if err != nil {return err}
+	if err != nil {
+		return err
+	}
 	previous, err := digest(ctx, previousPath(target))
-	if errors.Is(err,os.ErrNotExist) && current==r.PreviousSHA256 {
+	if errors.Is(err, os.ErrNotExist) && current == r.PreviousSHA256 {
 		// Receipt was published but predecessor was not yet linked, or
 		// finalization of an already rolled-back binary was interrupted.
 		return nil

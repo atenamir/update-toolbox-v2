@@ -33,14 +33,16 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	// Early validation cannot trust an invalid log path; fall back to a
 	// timestamped stderr record. Valid configurations use the regular log.
 	var log *updateLog
-	defer func(){
-		if resultErr!=nil && log==nil{
-			if cfg.Validate()==nil && runtime.GOOS=="linux" && cfg.StateDir!=""{
-				log,_=openUpdateLog(cfg,s.Log)
+	defer func() {
+		if resultErr != nil && log == nil {
+			if cfg.Validate() == nil && runtime.GOOS == "linux" && cfg.StateDir != "" {
+				log, _ = openUpdateLog(cfg, s.Log)
 			}
-			if log==nil{log=&updateLog{display:s.Log}}
-			log.event("ERROR",safeUpdateReason(resultErr,"Update initialization"))
-			log.event("ERROR","Update process failed before execution")
+			if log == nil {
+				log = &updateLog{display: s.Log}
+			}
+			log.event("ERROR", safeUpdateReason(resultErr, "Update initialization"))
+			log.event("ERROR", "Update process failed before execution")
 		}
 	}()
 	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution {
@@ -66,7 +68,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	started := time.Now()
 	phase := "Update initialization"
 	if err := log.begin(); err != nil {
-		log=nil
+		log = nil
 		return zero, err
 	}
 	log.event("INFO", "Update requested")

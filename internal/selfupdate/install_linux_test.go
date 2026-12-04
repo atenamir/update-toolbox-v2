@@ -74,15 +74,27 @@ func TestInstallAndExactRollback(t *testing.T) {
 	}
 }
 
-func TestReceiptBeforePredecessorCrashRecovery(t *testing.T){
-	target:=filepath.Join(t.TempDir(),"toolbox")
-	old:=[]byte("#!/bin/sh\necho 'Version: 1.0.0'\n")
-	if err:=os.WriteFile(target,old,0700);err!=nil{t.Fatal(err)}
-	r:=Receipt{From:"1.0.0",To:"1.1.0",PreviousSHA256:fmt.Sprintf("%x",sha256.Sum256(old)),NewSHA256:fmt.Sprintf("%x",sha256.Sum256([]byte("next")))}
-	if err:=publishReceipt(target,r);err!=nil{t.Fatal(err)}
-	if err:=Rollback(context.Background(),target);err!=nil{t.Fatal(err)}
-	if err:=Finalize(context.Background(),target);err!=nil{t.Fatal(err)}
-	if err:=CheckPending(target);err!=nil{t.Fatal(err)}
-	got,err:=os.ReadFile(target)
-	if err!=nil||string(got)!=string(old){t.Fatal("old executable changed",err)}
+func TestReceiptBeforePredecessorCrashRecovery(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "toolbox")
+	old := []byte("#!/bin/sh\necho 'Version: 1.0.0'\n")
+	if err := os.WriteFile(target, old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := Receipt{From: "1.0.0", To: "1.1.0", PreviousSHA256: fmt.Sprintf("%x", sha256.Sum256(old)), NewSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("next")))}
+	if err := publishReceipt(target, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rollback(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if err := Finalize(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPending(target); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != string(old) {
+		t.Fatal("old executable changed", err)
+	}
 }

@@ -189,7 +189,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 			} else if p.Status == "queued" || p.Status == "running" {
 				// No worker in this server owns this receipt. Never imply
 				// an interrupted operation automatically resumed.
-				p = application.ReconcilePlatformReceipt(cfg,p)
+				p = application.ReconcilePlatformReceipt(cfg, p)
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
