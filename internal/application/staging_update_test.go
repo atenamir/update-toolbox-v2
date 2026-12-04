@@ -215,11 +215,19 @@ func TestRecoveryWorkspaceIgnoresUnboundCrashArtifacts(t *testing.T) {
 }
 
 func TestUncertainExternalExecutionBlocksAutomaticCompensation(t *testing.T) {
-	if runtime.GOOS != "linux" { t.Skip("Linux durable recovery") }
-	dir:=t.TempDir()
-	r:=stagingRunner{workspace:dir, externalExecutionUncertain:true, mutationStarted:true, entered:[]string{"baadbaan"}, backedUp:[]string{"baadbaan"}}
-	if err:=r.RecoverFailure(context.Background());err==nil { t.Fatal("uncertain writer allowed compensation") }
-	data,err:=os.ReadFile(filepath.Join(dir,"recovery-status.txt"))
-	if err!=nil || string(data)!="external termination unverified; offline operator recovery required\n" { t.Fatalf("unexpected receipt %q %v",data,err) }
-	if _,err:=os.Stat(filepath.Join(dir,"recovery-traffic-release"));!os.IsNotExist(err) { t.Fatal("traffic release attempted") }
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux durable recovery")
+	}
+	dir := t.TempDir()
+	r := stagingRunner{workspace: dir, externalExecutionUncertain: true, mutationStarted: true, entered: []string{"baadbaan"}, backedUp: []string{"baadbaan"}}
+	if err := r.RecoverFailure(context.Background()); err == nil {
+		t.Fatal("uncertain writer allowed compensation")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "recovery-status.txt"))
+	if err != nil || string(data) != "external termination unverified; offline operator recovery required\n" {
+		t.Fatalf("unexpected receipt %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "recovery-traffic-release")); !os.IsNotExist(err) {
+		t.Fatal("traffic release attempted")
+	}
 }

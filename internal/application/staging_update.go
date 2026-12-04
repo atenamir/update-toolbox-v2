@@ -173,20 +173,20 @@ type componentArchiveIdentity struct {
 }
 
 type stagingRunner struct {
-	service               Service
-	request               PreflightRequest
-	digest                string
-	commands              map[string]workflow.Plan
-	targets               map[string]string
-	sources               map[string]string
-	workspace             string
-	entered               []string
-	backedUp              []string
-	mutationStarted       bool
-	trafficReleaseStarted bool
+	service                    Service
+	request                    PreflightRequest
+	digest                     string
+	commands                   map[string]workflow.Plan
+	targets                    map[string]string
+	sources                    map[string]string
+	workspace                  string
+	entered                    []string
+	backedUp                   []string
+	mutationStarted            bool
+	trafficReleaseStarted      bool
 	externalExecutionUncertain bool
-	protectedPaths        map[string][]string
-	archives              map[string]componentArchiveIdentity
+	protectedPaths             map[string][]string
+	archives                   map[string]componentArchiveIdentity
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
