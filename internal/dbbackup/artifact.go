@@ -109,9 +109,9 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 }
 
 type boundedDumpWriter struct {
-	writer    io.Writer
-	remaining int64
-	directory string
+	writer       io.Writer
+	remaining    int64
+	directory    string
 	checkedBytes int64
 }
 

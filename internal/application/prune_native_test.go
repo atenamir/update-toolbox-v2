@@ -108,7 +108,7 @@ func TestNativePruneVerifiedArchivedSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := m.Snapshot()
-		at := now.Add(time.Duration(i)*time.Minute)
+		at := now.Add(time.Duration(i) * time.Minute)
 		s.Steps[0].StartedAt = &at
 		s.Steps[0].FinishedAt = &at
 		if err := j.Save(lock, id, s); err != nil {
