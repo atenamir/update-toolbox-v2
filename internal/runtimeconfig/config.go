@@ -18,10 +18,10 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
-	StagingNativeServiceBackup bool `json:"staging_native_service_backup,omitempty"`
-	StagingExecution       bool   `json:"staging_execution,omitempty"`
-	BundlePublicKey        string `json:"bundle_public_key,omitempty"`
-	RequireBundleSignature bool   `json:"require_bundle_signature,omitempty"`
+	StagingNativeServiceBackup bool   `json:"staging_native_service_backup,omitempty"`
+	StagingExecution           bool   `json:"staging_execution,omitempty"`
+	BundlePublicKey            string `json:"bundle_public_key,omitempty"`
+	RequireBundleSignature     bool   `json:"require_bundle_signature,omitempty"`
 
 	Target             Target                      `json:"target"`
 	DurableBackupDir   string                      `json:"durable_backup_dir,omitempty"`
@@ -143,7 +143,9 @@ func Load(path string) (Config, error) {
 }
 
 func (c Config) Validate() error {
-	if c.StagingNativeServiceBackup && (!c.StagingExecution || c.DurableBackupDir=="" || c.Target.OS!="linux") { return fmt.Errorf("native service backup requires explicit Linux staging mode and durable_backup_dir") }
+	if c.StagingNativeServiceBackup && (!c.StagingExecution || c.DurableBackupDir == "" || c.Target.OS != "linux") {
+		return fmt.Errorf("native service backup requires explicit Linux staging mode and durable_backup_dir")
+	}
 	if c.RequireBundleSignature && c.BundlePublicKey == "" {
 		return fmt.Errorf("require_bundle_signature needs a trusted bundle_public_key")
 	}

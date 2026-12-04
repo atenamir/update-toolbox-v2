@@ -96,7 +96,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		workspace: dir, protectedPaths: cfg.ProtectedPaths,
 		archives: map[string]componentArchiveIdentity{}, versionFiles: map[string]string{},
 	}
-	if cfg.StagingNativeServiceBackup { runner.nativeConfig=&cfg }
+	if cfg.StagingNativeServiceBackup {
+		runner.nativeConfig = &cfg
+	}
 	plan := orchestrator.ExecutionPlan{FromVersion: manifest.FromVersion, ToVersion: manifest.ToVersion}
 	add := func(component string, action orchestrator.Action, name string) {
 		plan.Steps = append(plan.Steps, orchestrator.Step{Number: len(plan.Steps) + 1, Component: component, Action: action, Command: name})
@@ -104,10 +106,12 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	add(manifest.Components[0].Name, orchestrator.ActionPreflight, "locked-preflight")
 	for _, component := range affected {
 		part, willChange := changed[component]
-		backupMode:="adapter"
-		if cfg.StagingNativeServiceBackup && (component=="baadbaan" || component=="technical") {
-			if _,ok:=cfg.Services[component];!ok { return zero,fmt.Errorf("native service backup requires approved inventory for %q",component) }
-			backupMode="native"
+		backupMode := "adapter"
+		if cfg.StagingNativeServiceBackup && (component == "baadbaan" || component == "technical") {
+			if _, ok := cfg.Services[component]; !ok {
+				return zero, fmt.Errorf("native service backup requires approved inventory for %q", component)
+			}
+			backupMode = "native"
 		}
 		versionPath := cfg.VersionFiles[component]
 		if versionPath == "" {
@@ -152,13 +156,13 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			return zero, err
 		}
 		values := map[string]string{
-			"{bundle_snapshot}":   snapshot,
-			"{component_archive}": archivePath,
-			"{operation_dir}":     componentDir,
-			"{update_dir}":        dir,
-			"{version_file}":      versionPath,
-			"{from_version}":      runner.sources[component],
-			"{to_version}": runner.targets[component],
+			"{bundle_snapshot}":     snapshot,
+			"{component_archive}":   archivePath,
+			"{operation_dir}":       componentDir,
+			"{update_dir}":          dir,
+			"{version_file}":        versionPath,
+			"{from_version}":        runner.sources[component],
+			"{to_version}":          runner.targets[component],
 			"{service_backup_mode}": backupMode,
 		}
 		for _, command := range commands.Steps {
@@ -210,8 +214,8 @@ type stagingRunner struct {
 	service                    Service
 	request                    PreflightRequest
 	versionFiles               map[string]string
-	operationID string
-	nativeConfig *runtimeconfig.Config
+	operationID                string
+	nativeConfig               *runtimeconfig.Config
 	digest                     string
 	commands                   map[string]workflow.Plan
 	targets                    map[string]string
@@ -227,7 +231,7 @@ type stagingRunner struct {
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
-	r.operationID=id
+	r.operationID = id
 	if err := r.saveRecoveryPlan(id); err != nil {
 		return err
 	}
@@ -320,7 +324,7 @@ func (r *stagingRunner) run(ctx context.Context, name string) error {
 	if !ok {
 		return fmt.Errorf("unconfigured stage %q", name)
 	}
-	return r.runConfiguredStage(ctx,name,plan)
+	return r.runConfiguredStage(ctx, name, plan)
 }
 
 // Recovery is compensating execution, not a new update or a downgrade request.
