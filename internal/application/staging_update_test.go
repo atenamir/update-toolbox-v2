@@ -139,6 +139,13 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 				if err := ReconcileStagingOperation(cfg, result.OperationID); err == nil {
 					t.Fatal("unsafe operation reconciled")
 				}
+				if name == "release-failure" {
+					cfg.Commands["baadbaan.public-health-check"] = runtimeconfig.Command{Executable:"/bin/false"}
+					if err:=ReconcileForwardStaging(context.Background(),cfg,result.OperationID);err==nil { t.Fatal("unhealthy release reconciled") }
+					cfg.Commands["baadbaan.public-health-check"] = runtimeconfig.Command{Executable:"/bin/true"}
+					if err:=ReconcileForwardStaging(context.Background(),cfg,result.OperationID);err!=nil { t.Fatal(err) }
+					if _,err:=CurrentOperation(cfg);!os.IsNotExist(err) { t.Fatalf("forward operation still current: %v",err) }
+				}
 			} else if fail {
 				if err := ReconcileStagingOperation(cfg, "wrong-operation"); err == nil {
 					t.Fatal("wrong reconciliation ID accepted")
