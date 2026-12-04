@@ -194,7 +194,7 @@ func HashBundleSnapshot(ctx context.Context, snapshot string) (string, error) {
 }
 
 type contextBundleReader struct {
-	ctx context.Context
+	ctx    context.Context
 	reader io.Reader
 }
 
