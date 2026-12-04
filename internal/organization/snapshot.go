@@ -291,6 +291,7 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 		return err
 	}
 	changed := make(map[string]bool, len(mutable))
+	outside := make(map[string]outsideFingerprint)
 	for i, r := range rules {
 		t := want.Tables[i]
 		if !sameSchema(t, before.Tables[i]) || t.Name != r.Table {
@@ -315,11 +316,18 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 		if r.Shared {
 			return errors.New("shared table restore forbidden")
 		}
-		// No identity is required for a whole-set replacement of an
-		// explicitly approved, directly scoped keyless table. Indirect
-		// keyless relations require actual product ownership verification.
-		if len(t.PrimaryKey) == 0 && len(t.UniqueKey) == 0 && r.Predicate != "organization_id = ?" {
-			return fmt.Errorf("keyless indirect table %s needs a verified ownership adapter", r.Table)
+		// V1 restores entire scoped row sets. For its two known keyless
+		// asset relations, verify the complement as well as the target
+		// rows; all other unknown indirect ownership models fail closed.
+		if len(t.PrimaryKey) == 0 && len(t.UniqueKey) == 0 {
+			if r.Predicate != "organization_id = ?" && !knownKeylessAssetScope(r) {
+				return fmt.Errorf("keyless indirect table %s needs a verified ownership adapter", r.Table)
+			}
+			fingerprint, err := fingerprintOutsideScope(ctx, tx, r, id, t)
+			if err != nil {
+				return err
+			}
+			outside[r.Table] = fingerprint
 		}
 		if err := checkMutationSafety(ctx, tx, r.Table); err != nil {
 			return err
@@ -371,6 +379,19 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 	}
 	if !reflect.DeepEqual(want, after) {
 		return errors.New("restored rows differ from tenant snapshot; transaction aborted")
+	}
+	for i, r := range rules {
+		expected, ok := outside[r.Table]
+		if !ok {
+			continue
+		}
+		actual, err := fingerprintOutsideScope(ctx, tx, r, id, after.Tables[i])
+		if err != nil {
+			return err
+		}
+		if actual != expected {
+			return fmt.Errorf("outside-tenant rows changed in %s; transaction aborted", r.Table)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return errors.Join(ErrCommitUncertain, err)

@@ -155,4 +155,35 @@ func TestMariaDBTenantIsolationAndTransactionalRollback(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT payload FROM domain WHERE id=201").Scan(&other); err != nil || other != "other-child" {
 		t.Fatal("other tenant changed", err)
 	}
+	// The actual V1 asset relationship predicates own the association
+	// through rm_asset. Duplicate keyless links are part of the row set.
+	sqlRun("CREATE TABLE rm_asset (id BIGINT PRIMARY KEY, organization_id BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB")
+	sqlRun("INSERT INTO rm_asset VALUES (1000,1),(2000,2)")
+	sqlRun("CREATE TABLE request_asset (asset_id BIGINT NOT NULL, request_id BIGINT NOT NULL, FOREIGN KEY (asset_id) REFERENCES rm_asset(id)) ENGINE=InnoDB")
+	sqlRun("CREATE TABLE mga_outcome_criteria_asset (rm_asset_id BIGINT NOT NULL, criteria_id BIGINT NOT NULL, FOREIGN KEY (rm_asset_id) REFERENCES rm_asset(id)) ENGINE=InnoDB")
+	sqlRun("INSERT INTO request_asset VALUES (1000,5),(1000,5),(2000,6)")
+	sqlRun("INSERT INTO mga_outcome_criteria_asset VALUES (1000,7),(2000,8)")
+	links, writeLinks, err := Select([]string{"request_asset","mga_outcome_criteria_asset"},[]string{"request_asset","mga_outcome_criteria_asset"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkSnapshot, err := Backup(ctx,db,"toolbox_lab",1,links)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlRun("UPDATE request_asset SET request_id=9 WHERE asset_id=1000")
+	sqlRun("DELETE FROM mga_outcome_criteria_asset WHERE rm_asset_id=1000")
+	if err := Restore(ctx,db,"toolbox_lab",1,links,writeLinks,linkSnapshot,save); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx,"SELECT COUNT(*) FROM request_asset WHERE asset_id=1000 AND request_id=5").Scan(&n); err != nil || n != 2 {
+		t.Fatal("duplicate asset links not restored",err)
+	}
+	linkSnapshot.Tables[0].Rows[0][0]=[]byte("2000")
+	if err := Restore(ctx,db,"toolbox_lab",1,links,writeLinks,linkSnapshot,save); err == nil {
+		t.Fatal("foreign organization asset link accepted")
+	}
+	if err := db.QueryRowContext(ctx,"SELECT COUNT(*) FROM request_asset WHERE asset_id=2000").Scan(&n); err != nil || n != 1 {
+		t.Fatal("foreign asset links changed",err)
+	}
 }
