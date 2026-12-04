@@ -8,6 +8,11 @@ Set affected_components from the actual deployment inventory.
 For staging_native_service_backup, set staging_execution, a durable_backup_dir,
 and trusted service inventory for every affected Baadbaan/Technical service.
 Snapshot and database verification use the Go servicebackup implementation.
+Configure an independent `<component>.writer-fence-check` command for every
+native database service. It must prove all writers are stopped; a successful
+maintenance command alone is insufficient. Verify all affected native snapshots
+before mutation and before compensation. Older plans lacking the independent
+probe or schema fingerprint require offline reconciliation.
 Rollback imports approved SQL and gives the configured file adapter the
 verified storage tree via {verified_storage}. The adapter must implement
 {service_backup_mode} and must not run a second database backup/restore.
@@ -33,8 +38,8 @@ external Docker processes still require further cancellation and fencing
 validation. Go dependency vulnerability scanning is a release check, not
 proof that the application or its PHP dependencies are vulnerability-free.
 
-Production blockers remain: complete product adapters, vendor artifact
-integration and legacy dependencies, full database-object reconciliation,
+Production blockers remain: complete product adapters, product-specific vendor
+build inputs and legacy dependency acceptance, full database-object reconciliation,
 tenant-scoped organization backup/restore, self-update, real worker and
 scheduler isolation, actual VM reboot/fault injection, and product acceptance.
 Do not enable customer execution merely because the staging tests pass.
@@ -50,8 +55,9 @@ tables, views, routines, triggers and events before and after the dump. New
 snapshots bind this inventory into the completion-checked manifest. Before
 SQL import, unexpected objects require controlled offline reconciliation;
 after import, missing or extra objects also prevent successful recovery.
-Do not automatically drop objects whose provenance is unknown. This does
-not verify object definitions, privilege visibility or all business data.
+Do not automatically drop objects whose provenance is unknown. The inventory also fingerprints visible schema definitions, including columns,
+indexes, constraints, views and routines. This does not prove complete privilege
+visibility or all business data.
 The account must have complete schema visibility and all writers must be
 fenced. Older durable snapshots lacking an inventory require manual recovery.
 
@@ -73,7 +79,12 @@ The original V1 ZIP (commit f9200cfb311f76b30a6cd804595daea63250e34d)
 contains organization-specific export/restore predicates and shared-user
 relations in api/handler.go. Their schema, ownership, tenant boundaries and
 transaction semantics require product validation; do not deploy the legacy
-interpolated SQL. The organization API, integrated vendor release flow,
+interpolated SQL. The organization API, product-specific vendor acceptance,
 production adapter inventory, toolbox self-replacement, and real reboot/
 persistence fault tests remain release blockers. No customer deployment is
 authorized by this revision.
+
+A journal persistence error retains the operation lock and prevents further
+automatic compensation. Resolve storage faults and reconcile the operation
+and writer state offline before clearing the lock. The filesystem publication
+failure regression is not a real reboot or power-loss durability test.

@@ -116,7 +116,9 @@ func ExecuteVerifiedPlan(
 	}
 	if recovery, ok := runner.(FailureHandler); ok {
 		defer func() {
-			if resultErr == nil {
+			if resultErr == nil || persistenceFailed {
+				// With an uncertain checkpoint, do not perform further external
+				// mutations; preserve the lock for offline reconciliation.
 				return
 			}
 			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute)
