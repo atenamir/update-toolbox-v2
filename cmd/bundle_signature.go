@@ -58,7 +58,10 @@ func newBundleSignCmd() *cobra.Command {
 				return err
 			}
 			defer clear(seed)
-			_, digest, err := patch.ReadVerifiedBundleIdentity(args[0])
+			snapshot,cleanup,err:=patch.CaptureBundleSnapshotInContext(cmd.Context(),"",args[0])
+			if err!=nil { return err }
+			defer cleanup()
+			_, digest, err := patch.ReadPrivateBundleSnapshotIdentityContext(cmd.Context(),snapshot)
 			if err != nil {
 				return err
 			}
@@ -81,7 +84,7 @@ func newBundleSignatureVerifyCmd() *cobra.Command {
 		Short: "Verify complete bundle integrity and detached signature",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			snapshot, cleanup, err := patch.CaptureBundleSnapshot(args[0])
+			snapshot, cleanup, err := patch.CaptureBundleSnapshotInContext(cmd.Context(),"",args[0])
 			if err != nil {
 				return err
 			}
@@ -97,7 +100,7 @@ func newBundleSignatureVerifyCmd() *cobra.Command {
 			if err := patch.VerifyBundleSignature(digest, public, signature); err != nil {
 				return err
 			}
-			_, verifiedDigest, err := patch.ReadVerifiedBundleIdentity(snapshot)
+			_, verifiedDigest, err := patch.ReadPrivateBundleSnapshotIdentityContext(cmd.Context(),snapshot)
 			if err != nil {
 				return err
 			}

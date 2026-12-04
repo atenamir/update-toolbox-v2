@@ -1,8 +1,6 @@
 package patch
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -73,20 +71,17 @@ func readBundleIdentity(snapshot string) (BundleManifest, string, error) {
 }
 
 func readBundleIdentityWithPolicy(snapshot string, protected map[string][]string) (BundleManifest, string, error) {
-	if err := VerifyMultiComponentPackageWithPolicy(snapshot, protected); err != nil {
+	return readBundleIdentityContext(context.Background(),snapshot,protected)
+}
+
+func readBundleIdentityContext(ctx context.Context,snapshot string,protected map[string][]string)(BundleManifest,string,error) {
+	if err := VerifyMultiComponentPackageContext(ctx,snapshot, protected); err != nil {
 		return BundleManifest{}, "", fmt.Errorf("verify bundle snapshot: %w", err)
 	}
-	file, err := os.Open(snapshot)
-	if err != nil {
-		return BundleManifest{}, "", err
-	}
-	defer file.Close()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return BundleManifest{}, "", err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+	stream,err:=openBoundedArchiveContext(ctx,snapshot,maxBundleContentSize+maxTarOverheadBytes)
+	if err!=nil { return BundleManifest{},"",err }
+	defer stream.Close()
+	tr:=stream.tar
 	if _, err := readBundleMetadata(tr, "package.json"); err != nil {
 		return BundleManifest{}, "", err
 	}
@@ -98,14 +93,9 @@ func readBundleIdentityWithPolicy(snapshot string, protected map[string][]string
 	if err := json.Unmarshal(data, &bundle); err != nil {
 		return BundleManifest{}, "", err
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return BundleManifest{}, "", err
-	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return BundleManifest{}, "", err
-	}
-	return bundle, hex.EncodeToString(hash.Sum(nil)), nil
+	digest,err:=HashBundleSnapshot(ctx,snapshot)
+	if err!=nil { return BundleManifest{},"",err }
+	return bundle,digest,nil
 }
 
 // CheckVerifiedBundleTarget checks an explicitly declared customer target;
@@ -132,7 +122,11 @@ func CheckVerifiedBundleTargetIdentityWithPolicy(bundlePath string, host runtime
 // CheckPrivateBundleSnapshotTarget avoids copying an already isolated snapshot.
 // The caller must own the snapshot and prevent concurrent modification.
 func CheckPrivateBundleSnapshotTarget(snapshot string, host runtimeconfig.Host, protected map[string][]string) (BundleManifest, string, error) {
-	bundle, digest, err := readBundleIdentityWithPolicy(snapshot, protected)
+	return CheckPrivateBundleSnapshotTargetContext(context.Background(),snapshot,host,protected)
+}
+
+func CheckPrivateBundleSnapshotTargetContext(ctx context.Context,snapshot string,host runtimeconfig.Host,protected map[string][]string)(BundleManifest,string,error) {
+	bundle, digest, err := readBundleIdentityContext(ctx,snapshot, protected)
 	if err != nil {
 		return BundleManifest{}, "", err
 	}
@@ -251,4 +245,10 @@ func (r contextBundleReader) Read(data []byte) (int, error) {
 		return 0, err
 	}
 	return r.reader.Read(data)
+}
+
+// ReadPrivateBundleSnapshotIdentityContext inspects an already isolated snapshot
+// without making another potentially large private copy.
+func ReadPrivateBundleSnapshotIdentityContext(ctx context.Context,snapshot string)(BundleManifest,string,error) {
+	return readBundleIdentityContext(ctx,snapshot,nil)
 }

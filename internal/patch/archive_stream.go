@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,8 @@ const (
 
 type archiveStream struct {
 	file       *os.File
+	initial os.FileInfo
+	ctx context.Context
 	compressed *bufio.Reader
 	gzip       *gzip.Reader
 	decoded    *io.LimitedReader
@@ -28,6 +31,12 @@ type archiveStream struct {
 // member. The uncompressed limit includes metadata and TAR headers, not only
 // the payload sizes declared in those headers.
 func openBoundedArchive(path string, limit int64) (*archiveStream, error) {
+	return openBoundedArchiveContext(context.Background(),path,limit)
+}
+
+func openBoundedArchiveContext(ctx context.Context,path string,limit int64)(*archiveStream,error) {
+	if ctx==nil || limit<=0 { return nil,errors.New("context and positive archive limit required") }
+	if err:=ctx.Err();err!=nil { return nil,err }
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -48,15 +57,15 @@ func openBoundedArchive(path string, limit int64) (*archiveStream, error) {
 		_ = file.Close()
 		return nil, errors.New("archive changed during open")
 	}
-	compressed := bufio.NewReader(file)
+	compressed := bufio.NewReader(&io.LimitedReader{R:contextBundleReader{ctx:ctx,reader:file},N:opened.Size()})
 	gz, err := gzip.NewReader(compressed)
 	if err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("open gzip: %w", err)
 	}
 	gz.Multistream(false)
-	decoded := &io.LimitedReader{R: gz, N: limit}
-	return &archiveStream{file: file, compressed: compressed, gzip: gz, decoded: decoded, tar: tar.NewReader(decoded)}, nil
+	decoded := &io.LimitedReader{R: contextBundleReader{ctx:ctx,reader:gz}, N: limit}
+	return &archiveStream{file: file, initial:opened,ctx:ctx,compressed: compressed, gzip: gz, decoded: decoded, tar: tar.NewReader(decoded)}, nil
 }
 
 func (s *archiveStream) Close() {
@@ -68,6 +77,7 @@ func (s *archiveStream) Close() {
 // arbitrary data following the TAR end marker: even a single extra byte is
 // invalid for our canonical release archive format.
 func (s *archiveStream) finish() error {
+	if err:=s.ctx.Err();err!=nil { return err }
 	if s.decoded.N <= 0 {
 		return errors.New("decompressed archive size limit exceeded")
 	}
@@ -85,5 +95,8 @@ func (s *archiveStream) finish() error {
 		}
 		return err
 	}
-	return nil
+	after,err:=s.file.Stat()
+	if err!=nil { return err }
+	if after.Size()!=s.initial.Size() || !after.ModTime().Equal(s.initial.ModTime()) { return errors.New("archive changed during verification") }
+	return s.ctx.Err()
 }

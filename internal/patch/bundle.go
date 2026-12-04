@@ -247,7 +247,11 @@ func VerifyMultiComponentPackage(path string) error {
 }
 
 func VerifyMultiComponentPackageWithPolicy(path string, protected map[string][]string) error {
-	stream, err := openBoundedArchive(path, maxBundleContentSize+maxTarOverheadBytes)
+	return VerifyMultiComponentPackageContext(context.Background(),path,protected)
+}
+
+func VerifyMultiComponentPackageContext(ctx context.Context,path string, protected map[string][]string)error {
+	stream, err := openBoundedArchiveContext(ctx,path, maxBundleContentSize+maxTarOverheadBytes)
 	if err != nil {
 		return err
 	}
@@ -343,7 +347,7 @@ func VerifyMultiComponentPackageWithPolicy(path string, protected map[string][]s
 			if hex.EncodeToString(hasher.Sum(nil)) != component.SHA256 {
 				return fmt.Errorf("component hash mismatch for %q", component.Name)
 			}
-			inner, err := ReadVerifiedPatchManifest(tmpPath)
+			inner, err := ReadVerifiedPatchManifestContext(ctx,tmpPath)
 			if err != nil {
 				return fmt.Errorf("invalid nested patch for %q: %w", component.Name, err)
 			}

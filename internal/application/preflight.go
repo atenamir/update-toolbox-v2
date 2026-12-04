@@ -79,7 +79,7 @@ func (s Service) preflightSnapshot(ctx context.Context, request PreflightRequest
 	}
 	host := detect()
 	// Fail closed on old packages without an explicit Linux OS target.
-	bundle, digest, err := patch.CheckPrivateBundleSnapshotTarget(request.BundlePath, host, protected)
+	bundle, digest, err := patch.CheckPrivateBundleSnapshotTargetContext(ctx,request.BundlePath, host, protected)
 	if err != nil {
 		return empty, fmt.Errorf("verify bundle and target: %w", err)
 	}

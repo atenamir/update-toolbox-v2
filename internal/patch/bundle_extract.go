@@ -2,6 +2,7 @@ package patch
 
 import (
 	"archive/tar"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -28,7 +29,13 @@ func ExtractVerifiedMultiComponentPackage(
 }
 
 func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir string, protected map[string][]string) (BundleManifest, error) {
+	return ExtractVerifiedMultiComponentPackageContext(context.Background(),bundlePath,destinationDir,protected)
+}
+
+func ExtractVerifiedMultiComponentPackageContext(ctx context.Context,bundlePath,destinationDir string,protected map[string][]string)(BundleManifest,error) {
 	var empty BundleManifest
+	if ctx==nil { return empty,errors.New("context required") }
+	if err:=ctx.Err();err!=nil { return empty,err }
 
 	if strings.TrimSpace(bundlePath) == "" ||
 		strings.TrimSpace(destinationDir) == "" {
@@ -61,7 +68,7 @@ func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir s
 
 	defer os.RemoveAll(stage)
 
-	stream, err := openBoundedArchive(bundlePath, maxBundleContentSize+maxTarOverheadBytes)
+	stream, err := openBoundedArchiveContext(ctx,bundlePath, maxBundleContentSize+maxTarOverheadBytes)
 	if err != nil {
 		return empty, err
 	}
@@ -245,14 +252,7 @@ func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir s
 		}
 
 		//================== Verify the nested archive, not only its outer hash =======================
-		if err := VerifyPatchArchive(archivePath); err != nil {
-			return empty, fmt.Errorf(
-				"invalid component archive %q: %w",
-				component.Name, err,
-			)
-		}
-
-		inner, err := ReadVerifiedPatchManifest(archivePath)
+		inner, err := ReadVerifiedPatchManifestContext(ctx,archivePath)
 		if err != nil {
 			return empty, fmt.Errorf(
 				"read component manifest %q: %w",
@@ -296,6 +296,7 @@ func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir s
 		return empty, err
 	}
 
+	if err:=ctx.Err();err!=nil { return empty,err }
 	if err := os.Rename(stage, destinationDir); err != nil {
 		return empty, fmt.Errorf(
 			"publish extracted package: %w",
