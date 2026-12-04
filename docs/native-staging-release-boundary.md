@@ -88,3 +88,5 @@ A journal persistence error retains the operation lock and prevents further
 automatic compensation. Resolve storage faults and reconcile the operation
 and writer state offline before clearing the lock. The filesystem publication
 failure regression is not a real reboot or power-loss durability test.
+
+Public health: when any affected component has a configured public-health-check, all affected components must have one before execution. These read-only literal-argument probes now run after traffic release, before success is recorded, and after successful compensation. Failure after release preserves the failed journal and requires forward reconciliation, never destructive SQL rollback. Existing lab configs without public probes retain their prior behavior and cannot demonstrate public production readiness.

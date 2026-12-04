@@ -43,7 +43,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 	if err := os.WriteFile(bundle+".sig", signature, 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"success", "compensation", "backup-failure", "release-failure", "rollback-health-failure"} {
+	for _, name := range []string{"success", "compensation", "backup-failure", "release-failure", "rollback-health-failure", "public-health-failure"} {
 		fail := name != "success"
 		t.Run(name, func(t *testing.T) {
 			state, err := os.MkdirTemp(".", ".staging-test-*")
@@ -71,6 +71,8 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			for _, suffix := range []string{"maintenance-enter", "internal-start", "maintenance-exit", "health-check", "rollback-health-check"} {
 				cfg.Commands["baadbaan."+suffix] = runtimeconfig.Command{Executable: "/bin/true"}
 			}
+			publicMarker := filepath.Join(state, "public-probe")
+			cfg.Commands["baadbaan.public-health-check"] = runtimeconfig.Command{Executable: "/usr/bin/touch", Args: []string{publicMarker}}
 			cfg.Commands["baadbaan.snapshot-backup"] = runtimeconfig.Command{Executable: "/bin/cp", Args: []string{"{version_file}", "{operation_dir}"}}
 			cfg.Commands["baadbaan.rollback"] = runtimeconfig.Command{Executable: "/bin/sh", Args: []string{"-c", "cp -- \"$1/version.txt\" \"$2\"", "rollback", "{operation_dir}", "{version_file}"}}
 			cfg.Commands["baadbaan.files-apply"] = runtimeconfig.Command{Executable: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$1\" > \"$2\"", "apply", "{to_version}", "{version_file}"}}
@@ -79,6 +81,8 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 				cfg.Commands["baadbaan.rollback"] = runtimeconfig.Command{Executable: "/bin/false"}
 			} else if name == "release-failure" {
 				cfg.Commands["baadbaan.maintenance-exit"] = runtimeconfig.Command{Executable: "/bin/false"}
+			} else if name == "public-health-failure" {
+				cfg.Commands["baadbaan.public-health-check"] = runtimeconfig.Command{Executable: "/bin/false"}
 			} else if fail {
 				cfg.Commands["baadbaan.health-check"] = runtimeconfig.Command{Executable: "/bin/false"}
 				if name == "rollback-health-failure" {
@@ -98,7 +102,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			want := "v1.1.0\n"
 			if fail {
 				want = "v1.0.0\n"
-				if name == "release-failure" {
+				if name == "release-failure" || name == "public-health-failure" {
 					want = "v1.1.0\n"
 				}
 				if err == nil || result.State.Status != orchestrator.ExecutionFailed {
@@ -110,6 +114,11 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			} else if err != nil || result.State.Status != orchestrator.ExecutionSucceeded {
 				t.Fatalf("expected successful operation: %+v %v", result, err)
 			}
+			if name == "success" || name == "compensation" || name == "backup-failure" {
+				if _, err := os.Stat(publicMarker); err != nil {
+					t.Fatalf("public probe not executed: %v", err)
+				}
+			}
 			bound, err := os.ReadFile(filepath.Join(result.Workspace, "operation-id"))
 			if err != nil || string(bound) != result.OperationID+"\n" {
 				t.Fatalf("workspace not linked to journal: %q %v", bound, err)
@@ -120,7 +129,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 					t.Fatalf("backup failure incorrectly attempted rollback: %q %v", status, err)
 				}
 			}
-			if name == "compensation" || name == "release-failure" {
+			if name == "compensation" || name == "release-failure" || name == "public-health-failure" {
 				if err := RecoverStagingOperation(context.Background(), cfg, result.OperationID); err == nil {
 					t.Fatal("destructive recovery retried after traffic release")
 				}
@@ -137,11 +146,11 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			if err != nil || string(got) != want {
 				t.Fatalf("version=%q err=%v want=%q", got, err, want)
 			}
-			if name == "release-failure" || name == "rollback-health-failure" {
+			if name == "release-failure" || name == "public-health-failure" || name == "rollback-health-failure" {
 				if err := ReconcileStagingOperation(cfg, result.OperationID); err == nil {
 					t.Fatal("unsafe operation reconciled")
 				}
-				if name == "release-failure" {
+				if name == "release-failure" || name == "public-health-failure" {
 					cfg.Commands["baadbaan.public-health-check"] = runtimeconfig.Command{Executable: "/bin/false"}
 					if err := ReconcileForwardStaging(context.Background(), cfg, result.OperationID); err == nil {
 						t.Fatal("unhealthy release reconciled")

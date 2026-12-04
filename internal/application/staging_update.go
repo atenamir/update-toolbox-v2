@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/engine"
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
@@ -94,6 +95,18 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return zero, err
 	}
+	// Preserve existing lab configurations without public probes. Once a
+	// deployment configures one, require every affected component's public
+	// probe before any update can begin.
+	publicProbes := 0
+	for _, component := range affected {
+		if _, ok := cfg.Commands[component+".public-health-check"]; ok {
+			publicProbes++
+		}
+	}
+	if publicProbes != 0 && publicProbes != len(affected) {
+		return zero, errors.New("public health checks must cover all affected components")
+	}
 	runner := &stagingRunner{
 		service: s, request: request, digest: preflight.ArtifactSHA256,
 		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},
@@ -153,6 +166,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		if backupMode == "native" {
 			names = append(names, component+".writer-fence-check")
 		}
+		if publicProbes != 0 {
+			names = append(names, component+".public-health-check")
+		}
 		if willChange && component == "docker" {
 			names = append(names, "docker.docker-down-after-component-updates")
 		}
@@ -173,6 +189,16 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			"{service_backup_mode}": backupMode,
 		}
 		for _, command := range commands.Steps {
+			if command.Name == component+".public-health-check" {
+				// The same probe runs after normal release, compensation and
+				// offline forward reconciliation. Do not bind it to a target
+				// version or temporary workspace; version is checked separately.
+				for _, arg := range command.Args {
+					if strings.ContainsAny(arg, "{}") {
+						return zero, fmt.Errorf("public health probe %q must use literal arguments", command.Name)
+					}
+				}
+			}
 			if backupMode == "native" && (command.Name == component+".snapshot-backup" || command.Name == component+".rollback") {
 				if !hasStageArg(command.Args, "{service_backup_mode}") || (command.Name == component+".rollback" && !hasStageArg(command.Args, "{verified_storage}")) {
 					return zero, fmt.Errorf("native backup adapter placeholders missing for %q", command.Name)
@@ -208,6 +234,11 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	add(manifest.Components[0].Name, orchestrator.ActionVerify, "verified-before-release")
 	for _, component := range affected {
 		add(component, orchestrator.ActionApply, component+".maintenance-exit")
+	}
+	if publicProbes != 0 {
+		for _, component := range affected {
+			add(component, orchestrator.ActionVerify, component+".public-health-check")
+		}
 	}
 	result, err := engine.ExecuteVerifiedPlan(ctx, journal, plan, runner)
 	retain = result.OperationID != ""
@@ -424,6 +455,22 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 					recoveryErr = errors.Join(recoveryErr, err)
 					break
 				}
+			}
+		}
+	}
+	if recoveryErr == nil {
+		for _, component := range r.entered {
+			name := component + ".public-health-check"
+			if _, configured := r.commands[name]; !configured {
+				continue
+			}
+			if err := r.run(ctx, name); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+				break
+			}
+			if err := r.checkVersion(ctx, component, r.sources[component]); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+				break
 			}
 		}
 	}
