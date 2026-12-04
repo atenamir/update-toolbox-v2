@@ -114,8 +114,8 @@ func RestoreDatabaseFromOperation(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return err
 	}
-	if manifest.DatabaseInventory == nil {
-		return errors.New("operation snapshot lacks database object inventory; offline reconciliation required")
+	if manifest.DatabaseInventory == nil || manifest.DatabaseInventory.SchemaSHA256 == "" {
+		return errors.New("operation snapshot lacks schema-bound database inventory; offline reconciliation required")
 	}
 	before, err := dbbackup.CaptureInventory(ctx, request)
 	if err != nil {

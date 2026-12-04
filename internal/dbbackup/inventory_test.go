@@ -39,3 +39,16 @@ func TestInventoryRejectsMalformedOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestInventorySchemaFingerprintDetectsDefinitionDrift(t *testing.T) {
+	a, err := parseInventory([]byte("TABLE:BASE TABLE:61\nDEFINITION:4141\nDEFINITION:4242\n"))
+	if err != nil { t.Fatal(err) }
+	reordered, err := parseInventory([]byte("DEFINITION:4242\nTABLE:BASE TABLE:61\nDEFINITION:4141\n"))
+	if err != nil { t.Fatal(err) }
+	if err := a.CheckEqual(reordered); err != nil { t.Fatal(err) }
+	b, err := parseInventory([]byte("TABLE:BASE TABLE:61\nDEFINITION:4141\nDEFINITION:4343\n"))
+	if err != nil { t.Fatal(err) }
+	if err := a.CheckNoUnexpectedObjects(b); err != nil { t.Fatal(err) }
+	if err := a.CheckEqual(b); err == nil || !strings.Contains(err.Error(),"schema definitions") { t.Fatalf("schema drift accepted: %v", err) }
+	if _, err := parseInventory([]byte("INVISIBLE\n")); err == nil { t.Fatal("invisible definition accepted") }
+}

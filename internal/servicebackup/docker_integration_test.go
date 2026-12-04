@@ -48,7 +48,7 @@ func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
 		}
 		return out
 	}
-	sql("CREATE TABLE records(id INT PRIMARY KEY); INSERT INTO records VALUES (1),(2);")
+	sql("CREATE TABLE records(id INT PRIMARY KEY, label VARCHAR(32) NOT NULL DEFAULT 'fixture', CONSTRAINT positive_id CHECK (id>0)); INSERT INTO records(id) VALUES (1),(2); CREATE VIEW record_view AS SELECT id FROM records; CREATE PROCEDURE count_records() SELECT COUNT(*) FROM records;")
 	storage := filepath.Join(root, "storage")
 	if err := os.Mkdir(storage, 0700); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sql("ALTER TABLE records ADD COLUMN migrated INT; DELETE FROM records WHERE id=2;")
+	sql("ALTER TABLE records ADD COLUMN migrated INT; DELETE FROM records WHERE id=2; DROP VIEW record_view; DROP PROCEDURE count_records;")
 	if err := os.WriteFile(filepath.Join(storage, "record.txt"), []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +98,8 @@ func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
 	if sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='records' AND column_name='migrated';") != "0" {
 		t.Fatal("database schema not restored")
 	}
+	if sql("SELECT COUNT(*) FROM record_view;") != "2" { t.Fatal("view not restored") }
+	if sql("CALL count_records();") != "2" { t.Fatal("procedure not restored") }
 	recovered, err := RestoreStorageToCopy(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
