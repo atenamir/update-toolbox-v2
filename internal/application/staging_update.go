@@ -364,11 +364,14 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 			for i := len(r.backedUp) - 1; i >= 0; i-- {
 				component := r.backedUp[i]
 				if err := r.run(ctx, component+".rollback"); err != nil {
+					// A partial restore may leave external writers or the
+					// dependency graph inconsistent. Keep every service fenced.
 					recoveryErr = errors.Join(recoveryErr, err)
-					continue
+					break
 				}
 				if err := r.checkVersion(ctx, component, r.sources[component]); err != nil {
 					recoveryErr = errors.Join(recoveryErr, err)
+					break
 				}
 			}
 		}

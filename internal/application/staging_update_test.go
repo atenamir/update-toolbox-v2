@@ -13,6 +13,7 @@ import (
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
 
 func TestStagingUpdateRequiresOptIn(t *testing.T) {
@@ -243,4 +244,21 @@ func TestUncertainExternalExecutionBlocksAutomaticCompensation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "recovery-traffic-release")); !os.IsNotExist(err) {
 		t.Fatal("traffic release attempted")
 	}
+}
+
+func TestCompensationStopsAfterFailedRestore(t *testing.T) {
+	if runtime.GOOS != "linux" { t.Skip("Linux durable recovery") }
+	dir:=t.TempDir()
+	marker:=filepath.Join(dir,"unsafe-second-restore")
+	r:=stagingRunner{workspace:dir,mutationStarted:true,entered:[]string{"baadbaan","technical"},backedUp:[]string{"baadbaan","technical"},commands:map[string]workflow.Plan{}}
+	add:=func(name,component,executable string,args ...string) {
+		r.commands[name]=workflow.Plan{Component:component,Steps:[]workflow.Step{{Name:name,Executable:executable,Args:args,TimeoutSeconds:5}}}
+	}
+	add("baadbaan.maintenance-enter","baadbaan","/bin/true")
+	add("technical.maintenance-enter","technical","/bin/true")
+	add("technical.rollback","technical","/bin/false")
+	add("baadbaan.rollback","baadbaan","/usr/bin/touch",marker)
+	if err:=r.RecoverFailure(context.Background());err==nil { t.Fatal("failed compensation accepted") }
+	if _,err:=os.Stat(marker);!os.IsNotExist(err) { t.Fatal("continued restoring other database after failure") }
+	if _,err:=os.Stat(filepath.Join(dir,"recovery-traffic-release"));!os.IsNotExist(err) { t.Fatal("traffic release attempted") }
 }

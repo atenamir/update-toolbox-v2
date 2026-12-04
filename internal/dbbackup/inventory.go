@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Inventory records object identities, not their definitions or contents.
@@ -103,6 +104,7 @@ func CaptureInventory(ctx context.Context, r Request) (Inventory, error) {
 	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD", r.DatabaseService,
 		"mariadb", "--batch", "--skip-column-names", "--raw", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database, "--execute=" + inventoryQuery}
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.WaitDelay = 5*time.Second
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	var output bytes.Buffer
 	cmd.Stdout = &boundedDumpWriter{writer: &output, remaining: maxInventoryBytes}
@@ -110,6 +112,7 @@ func CaptureInventory(ctx context.Context, r Request) (Inventory, error) {
 	if err := cmd.Run(); err != nil {
 		return Inventory{}, fmt.Errorf("database inventory query failed: %w", err)
 	}
+	if err:=ctx.Err();err!=nil { return Inventory{},err }
 	return parseInventory(output.Bytes())
 }
 

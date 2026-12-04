@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 // ImportVerifiedDump implements V1's Docker MariaDB import primitive with
@@ -100,15 +101,16 @@ func ImportApprovedSQL(ctx context.Context, r Request, backup Result) error {
 	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD",
 		r.DatabaseService, "mariadb", "--binary-mode", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database}
 	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	cmd.Stdin = input
 	cmd.Stdout = io.Discard
 	// Do not return SQL client output: it may contain customer data or secrets.
 	cmd.Stderr = io.Discard
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("MariaDB import failed; database may be partially changed: %w", err)
+		return fmt.Errorf("MariaDB import failed; database may be partially changed and remote termination is unverified: %w", err)
 	}
-	return nil
+	return ctx.Err()
 }
 
 type cancelReader struct {

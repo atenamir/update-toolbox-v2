@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // writeVerifiedDump owns the shared file lifecycle for native and Docker dumps.
@@ -44,6 +45,7 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 	cmd.Stdout = &boundedDumpWriter{writer: io.MultiWriter(output, hash), remaining: maxSQLDumpBytes}
 	var stderr limitedStderr
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = 5 * time.Second
 	runErr := cmd.Run()
 	syncErr := output.Sync()
 	closeErr := output.Close()
@@ -60,6 +62,7 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 		}
 		return zero, fmt.Errorf("%s failed: %w (%s)", label, runErr, message)
 	}
+	if err:=ctx.Err();err!=nil { return zero,err }
 	if syncErr != nil {
 		return zero, fmt.Errorf("sync SQL backup: %w", syncErr)
 	}
