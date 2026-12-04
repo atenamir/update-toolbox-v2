@@ -246,18 +246,18 @@ func (j *Journal) Load() (string, ExecutionSnapshot, error) {
 		return "", empty, err
 	}
 	defer file.Close()
-	st, err = file.Stat()
+	opened, err := file.Stat()
 	if err != nil {
 		return "", empty, err
 	}
-	if !st.Mode().IsRegular() {
-		return "", empty, errors.New("journal is not a regular file")
+	if !opened.Mode().IsRegular() || !os.SameFile(st, opened) || st.Size() != opened.Size() {
+		return "", empty, errors.New("journal changed during open")
 	}
 	b, err := io.ReadAll(io.LimitReader(file, journalMaxBytes+1))
 	if err != nil {
 		return "", empty, err
 	}
-	if int64(len(b)) > journalMaxBytes {
+	if int64(len(b)) > journalMaxBytes || int64(len(b)) != opened.Size() {
 		return "", empty, errors.New("journal file exceeds limit")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(b))

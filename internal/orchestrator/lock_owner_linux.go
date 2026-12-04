@@ -16,6 +16,7 @@ type lockOwner struct {
 	PID       int    `json:"pid"`
 	BootID    string `json:"boot_id"`
 	StartTime string `json:"start_time"`
+	PIDNamespace string `json:"pid_namespace,omitempty"`
 }
 
 func bootID() (string, error) {
@@ -44,6 +45,15 @@ func processStart(pid int) (string, error) {
 }
 
 func recordLockOwner(file *os.File) error {
+	// Hold the kernel lock for the entire operation, not just during stale
+	// clearance. This prevents a second PID namespace from bypassing a live owner.
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return err
+	}
+	namespace, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		return err
+	}
 	boot, err := bootID()
 	if err != nil {
 		return err
@@ -52,7 +62,7 @@ func recordLockOwner(file *os.File) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(file).Encode(lockOwner{PID: os.Getpid(), BootID: boot, StartTime: start})
+	return json.NewEncoder(file).Encode(lockOwner{PID: os.Getpid(), BootID: boot, StartTime: start, PIDNamespace: namespace})
 }
 
 func readLockOwner(file *os.File) (lockOwner, error) {
@@ -127,6 +137,10 @@ func (j *Journal) clearDeadLock(expectedID string, orphan bool) error {
 		return err
 	}
 	if owner.BootID == boot {
+		namespace, err := os.Readlink("/proc/self/ns/pid")
+		if err != nil || owner.PIDNamespace == "" || namespace != owner.PIDNamespace {
+			return errors.New("cannot establish owner death across PID namespaces or legacy lock metadata")
+		}
 		start, err := processStart(owner.PID)
 		if err == nil && start == owner.StartTime {
 			return errors.New("lock owner is still present; refusing recovery")

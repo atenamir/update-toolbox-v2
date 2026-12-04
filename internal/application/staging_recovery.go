@@ -1,7 +1,10 @@
 package application
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,7 +68,11 @@ func (r *stagingRunner) saveRecoveryPlan(id string) error {
 	if len(data) > recoveryPlanLimit {
 		return errors.New("recovery plan too large")
 	}
-	return writeRecoveryFile(r.workspace, "recovery-plan.json", data)
+	if err := writeRecoveryFile(r.workspace, "recovery-plan.json", data); err != nil {
+		return err
+	}
+	digest := sha256.Sum256(data)
+	return writeRecoveryFile(r.workspace, "recovery-plan.sha256", []byte(hex.EncodeToString(digest[:])+"\n"))
 }
 
 func readRecoveryPlan(root *os.Root, name string) (recoveryPlan, error) {
@@ -93,11 +100,35 @@ func readRecoveryPlan(root *os.Root, name string) (recoveryPlan, error) {
 	if err != nil {
 		return p, err
 	}
-	if len(data) > recoveryPlanLimit {
-		return p, errors.New("recovery plan too large")
+	if len(data) > recoveryPlanLimit || int64(len(data)) != opened.Size() {
+		return p, errors.New("recovery plan size changed")
 	}
-	if err := json.Unmarshal(data, &p); err != nil {
+	checksumName := filepath.Join(filepath.Dir(name), "recovery-plan.sha256")
+	checksum, err := root.Open(checksumName)
+	if err != nil {
+		return p, err
+	}
+	checksumInfo, err := checksum.Stat()
+	if err != nil || !checksumInfo.Mode().IsRegular() || checksumInfo.Size() != 65 || checksumInfo.Mode().Perm()&0077 != 0 {
+		_ = checksum.Close()
+		return p, errors.New("invalid recovery plan checksum")
+	}
+	expected, err := io.ReadAll(io.LimitReader(checksum, 66))
+	if err := errors.Join(err, checksum.Close()); err != nil {
+		return p, err
+	}
+	digest := sha256.Sum256(data)
+	if string(expected) != hex.EncodeToString(digest[:])+"\n" {
+		return p, errors.New("recovery plan checksum mismatch")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&p); err != nil {
 		return recoveryPlan{}, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return recoveryPlan{}, errors.New("recovery plan contains trailing data")
 	}
 	return p, nil
 }
