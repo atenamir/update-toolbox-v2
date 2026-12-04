@@ -17,9 +17,13 @@ import (
 // the exact target and arrange schema reconciliation and post-import health.
 // It deliberately does not drop a database or claim full coordinated rollback.
 func ImportVerifiedDump(ctx context.Context, r Request, backup Result) error {
-	if backup.Database!=r.Database { return errors.New("SQL snapshot does not match approved database identity") }
-	if err:=VerifyResult(backup);err!=nil { return err }
-	return ImportApprovedSQL(ctx,r,backup)
+	if backup.Database != r.Database {
+		return errors.New("SQL snapshot does not match approved database identity")
+	}
+	if err := VerifyResult(backup); err != nil {
+		return err
+	}
+	return ImportApprovedSQL(ctx, r, backup)
 }
 
 // ImportApprovedSQL accepts a digest from an already verified operation snapshot.
@@ -39,7 +43,7 @@ func ImportApprovedSQL(ctx context.Context, r Request, backup Result) error {
 		filepath.Clean(backup.SQLPath) != filepath.Join(backup.Directory, "database.sql") {
 		return errors.New("SQL snapshot does not match approved database identity")
 	}
-		// Copy and verify before executing *any* SQL. Feeding an unchecked
+	// Copy and verify before executing *any* SQL. Feeding an unchecked
 	// stream to MariaDB and checking its hash afterwards is too late.
 	dir, err := os.MkdirTemp("", "toolbox-sql-import-*")
 	if err != nil {

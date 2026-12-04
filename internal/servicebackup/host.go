@@ -17,17 +17,19 @@ import (
 // apply patches, or restore a database. The caller must enforce a maintenance
 // checkpoint before using this as a consistent backup.
 func CreateFromHostDocker(ctx context.Context, cfg runtimeconfig.Config, component string) (string, error) {
-	return createHostSnapshot(ctx,cfg,component,"","")
+	return createHostSnapshot(ctx, cfg, component, "", "")
 }
 
 // CreateFromHostDockerDurable uses the same V1-inspired database and storage
 // backup adapter but publishes into an operation-bound persistent workspace.
-func CreateFromHostDockerDurable(ctx context.Context,cfg runtimeconfig.Config,component,operationID,sourceVersion string)(string,error) {
-	if cfg.DurableBackupDir=="" || !snapshotID.MatchString(operationID) { return "",errors.New("durable backup directory and valid operation ID required") }
-	return createHostSnapshot(ctx,cfg,component,operationID,sourceVersion)
+func CreateFromHostDockerDurable(ctx context.Context, cfg runtimeconfig.Config, component, operationID, sourceVersion string) (string, error) {
+	if cfg.DurableBackupDir == "" || !snapshotID.MatchString(operationID) {
+		return "", errors.New("durable backup directory and valid operation ID required")
+	}
+	return createHostSnapshot(ctx, cfg, component, operationID, sourceVersion)
 }
 
-func hostRequest(ctx context.Context,cfg runtimeconfig.Config,component string)(runtimeconfig.ServiceInventory,dbbackup.Request,error) {
+func hostRequest(ctx context.Context, cfg runtimeconfig.Config, component string) (runtimeconfig.ServiceInventory, dbbackup.Request, error) {
 	if ctx == nil {
 		return runtimeconfig.ServiceInventory{}, dbbackup.Request{}, errors.New("context required")
 	}
@@ -62,32 +64,42 @@ func hostRequest(ctx context.Context,cfg runtimeconfig.Config,component string)(
 	}, nil
 }
 
-func createHostSnapshot(ctx context.Context,cfg runtimeconfig.Config,component,operationID,sourceVersion string)(string,error) {
-	service,request,err:=hostRequest(ctx,cfg,component)
-	if err!=nil { return "",err }
-	dump,err:=dbbackup.Dump(ctx,request)
-	if err!=nil { return "",fmt.Errorf("Docker database backup for %q: %w",component,err) }
-	defer os.RemoveAll(dump.Directory)
-	r:=Request{Service:component,StorageApp:service.StorageApp,DatabaseDump:dump}
-	if operationID!="" {
-		return CreateDurable(ctx,r,cfg.DurableBackupDir,operationID,sourceVersion)
+func createHostSnapshot(ctx context.Context, cfg runtimeconfig.Config, component, operationID, sourceVersion string) (string, error) {
+	service, request, err := hostRequest(ctx, cfg, component)
+	if err != nil {
+		return "", err
 	}
-	return Create(ctx,r)
+	dump, err := dbbackup.Dump(ctx, request)
+	if err != nil {
+		return "", fmt.Errorf("Docker database backup for %q: %w", component, err)
+	}
+	defer os.RemoveAll(dump.Directory)
+	r := Request{Service: component, StorageApp: service.StorageApp, DatabaseDump: dump}
+	if operationID != "" {
+		return CreateDurable(ctx, r, cfg.DurableBackupDir, operationID, sourceVersion)
+	}
+	return Create(ctx, r)
 }
 
 // RestoreDatabaseFromOperation imports only the SQL belonging to the exact
 // approved operation, service and configured database. The orchestrator must
 // establish write isolation and perform schema/health reconciliation.
-func RestoreDatabaseFromOperation(ctx context.Context,cfg runtimeconfig.Config,component,operationID,sourceVersion string)error {
-	if cfg.DurableBackupDir=="" || !snapshotID.MatchString(operationID) { return errors.New("approved durable backup and operation required") }
-	_,request,err:=hostRequest(ctx,cfg,component)
-	if err!=nil { return err }
-	dir:=filepath.Join(cfg.DurableBackupDir,operationID+"-"+component)
-	manifest,err:=VerifyOperationSnapshot(dir,operationID,component,sourceVersion,request.Database)
-	if err!=nil { return err }
-	for _,entry:=range manifest.Files {
-		if entry.Path=="database.sql" {
-			return dbbackup.ImportApprovedSQL(ctx,request,dbbackup.Result{Directory:dir,SQLPath:filepath.Join(dir,entry.Path),SHA256:entry.SHA256,Size:entry.Size,Database:request.Database})
+func RestoreDatabaseFromOperation(ctx context.Context, cfg runtimeconfig.Config, component, operationID, sourceVersion string) error {
+	if cfg.DurableBackupDir == "" || !snapshotID.MatchString(operationID) {
+		return errors.New("approved durable backup and operation required")
+	}
+	_, request, err := hostRequest(ctx, cfg, component)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(cfg.DurableBackupDir, operationID+"-"+component)
+	manifest, err := VerifyOperationSnapshot(dir, operationID, component, sourceVersion, request.Database)
+	if err != nil {
+		return err
+	}
+	for _, entry := range manifest.Files {
+		if entry.Path == "database.sql" {
+			return dbbackup.ImportApprovedSQL(ctx, request, dbbackup.Result{Directory: dir, SQLPath: filepath.Join(dir, entry.Path), SHA256: entry.SHA256, Size: entry.Size, Database: request.Database})
 		}
 	}
 	return errors.New("database snapshot missing")
