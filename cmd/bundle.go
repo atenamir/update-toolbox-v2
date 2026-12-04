@@ -35,7 +35,7 @@ func newBundleCreateCmd() *cobra.Command {
 				"baadbaan": repos.Baadbaan, "technical": repos.Technical,
 				"docker": repos.Docker, "toolbox": repos.Toolbox, "discovery": repos.Discovery,
 			}
-			if err := patch.BuildMultiComponentPackageWithConfig(releases, paths, outputPath, config); err != nil {
+			if err := patch.BuildMultiComponentPackageWithConfigContext(cmd.Context(), releases, paths, outputPath, config); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Bundle created: %s\nTarget: %s/%s family=%s distro=%s\n", outputPath, config.Target.OS, config.Target.Arch, config.Target.Family, config.Target.Distro)

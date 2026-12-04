@@ -27,9 +27,9 @@ func newCreateCmd() *cobra.Command {
 				if loadErr != nil {
 					return loadErr
 				}
-				manifest, err = patch.CreatePatchWithConfig(args[0], repoPath, outputPath, cfg)
+				manifest, err = patch.CreatePatchWithConfigContext(cmd.Context(), args[0], repoPath, outputPath, cfg)
 			} else {
-				manifest, err = patch.CreatePatch(args[0], repoPath, outputPath)
+				manifest, err = patch.CreatePatchContext(cmd.Context(), args[0], repoPath, outputPath)
 			}
 			if err != nil {
 				return err

@@ -1,9 +1,9 @@
 package patch
 
 import (
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -25,7 +25,11 @@ func BuildComponentRepositoryPlan(
 	releases []Manifest,
 	repositoryPaths map[string]string,
 ) ([]ComponentRepositoryPlan, error) {
+	return buildComponentRepositoryPlanContext(context.Background(),releases,repositoryPaths)
+}
 
+func buildComponentRepositoryPlanContext(ctx context.Context,releases []Manifest,repositoryPaths map[string]string)([]ComponentRepositoryPlan,error) {
+	if err:=ctx.Err();err!=nil { return nil,err }
 	changes, err := GetChangedComponents(releases)
 	if err != nil {
 		return nil, fmt.Errorf("detect component changes: %w", err)
@@ -80,14 +84,14 @@ func BuildComponentRepositoryPlan(
 			)
 		}
 
-		if err := checkGitRepository(absolutePath); err != nil {
+		if err := checkGitRepositoryContext(ctx,absolutePath); err != nil {
 			return nil, fmt.Errorf(
 				"invalid repository for %q: %w",
 				change.Name, err,
 			)
 		}
 
-		fromCommit, err := resolveComponentTag(
+		fromCommit, err := resolveTagContext(ctx,
 			absolutePath,
 			change.FromVersion,
 		)
@@ -98,7 +102,7 @@ func BuildComponentRepositoryPlan(
 			)
 		}
 
-		toCommit, err := resolveComponentTag(
+		toCommit, err := resolveTagContext(ctx,
 			absolutePath,
 			change.ToVersion,
 		)
@@ -114,9 +118,7 @@ func BuildComponentRepositoryPlan(
 		if fromCommit == toCommit {
 			return nil, fmt.Errorf("component %q tags resolve to same commit", change.Name)
 		}
-		ancestry := exec.Command("git", "merge-base", "--is-ancestor", fromCommit, toCommit)
-		ancestry.Dir = absolutePath
-		if output, err := ancestry.CombinedOutput(); err != nil {
+		if output, err := gitOutput(ctx,absolutePath,"merge-base","--is-ancestor",fromCommit,toCommit);err!=nil {
 			return nil, fmt.Errorf("component %q target is not a proven descendant of source: %s: %w", change.Name, strings.TrimSpace(string(output)), err)
 		}
 
@@ -134,62 +136,16 @@ func BuildComponentRepositoryPlan(
 }
 
 func checkGitRepository(repoPath string) error {
-	cmd := exec.Command(
-		"git",
-		"-C",
-		repoPath,
-		"rev-parse",
-		"--is-inside-work-tree",
-	)
+	return checkGitRepositoryContext(context.Background(),repoPath)
+}
 
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf(
-			"git repository check failed: %s: %w",
-			strings.TrimSpace(string(output)),
-			err,
-		)
-	}
-
-	if strings.TrimSpace(string(output)) != "true" {
-		return fmt.Errorf("path is not a Git working tree")
-	}
-
+func checkGitRepositoryContext(ctx context.Context,repoPath string)error {
+	output,err:=gitOutput(ctx,repoPath,"rev-parse","--is-inside-work-tree")
+	if err!=nil { return err }
+	if strings.TrimSpace(string(output))!="true" { return fmt.Errorf("path is not a Git working tree") }
 	return nil
 }
 
-func resolveComponentTag(
-	repoPath, tag string,
-) (string, error) {
-	if strings.TrimSpace(tag) == "" {
-		return "", fmt.Errorf("tag cannot be empty")
-	}
-
-	//================= Accept actual tags only, not arbitrary Git expressions =======================
-	cmd := exec.Command(
-		"git",
-		"-C",
-		repoPath,
-		"rev-parse",
-		"--verify",
-		"--end-of-options",
-		"refs/tags/"+tag+"^{commit}",
-	)
-
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf(
-			"tag %q not found or not a commit: %s: %w",
-			tag,
-			strings.TrimSpace(string(output)),
-			err,
-		)
-	}
-
-	commit := strings.TrimSpace(string(output))
-	if commit == "" {
-		return "", fmt.Errorf("tag %q resolved to empty commit", tag)
-	}
-
-	return commit, nil
+func resolveComponentTag(repoPath,tag string)(string,error) {
+	return resolveTagContext(context.Background(),repoPath,tag)
 }

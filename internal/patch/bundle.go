@@ -3,6 +3,7 @@ package patch
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -47,13 +48,23 @@ func BuildMultiComponentPackageForTarget(releases []Manifest, repos map[string]s
 }
 
 func BuildMultiComponentPackageWithConfig(releases []Manifest, repos map[string]string, outputPath string, cfg runtimeconfig.Config) error {
+	return BuildMultiComponentPackageWithConfigContext(context.Background(),releases,repos,outputPath,cfg)
+}
+
+func BuildMultiComponentPackageWithConfigContext(ctx context.Context,releases []Manifest,repos map[string]string,outputPath string,cfg runtimeconfig.Config)error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	return buildMultiComponentPackage(releases, repos, outputPath, &cfg.Target, cfg.ProtectedPaths)
+	return buildMultiComponentPackageContext(ctx,releases,repos,outputPath,&cfg.Target,cfg.ProtectedPaths)
 }
 
 func buildMultiComponentPackage(releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string) error {
+	return buildMultiComponentPackageContext(context.Background(),releases,repos,outputPath,target,protected)
+}
+
+func buildMultiComponentPackageContext(ctx context.Context,releases []Manifest,repos map[string]string,outputPath string,target *runtimeconfig.Target,protected map[string][]string)error {
+	if ctx==nil { return fmt.Errorf("context required") }
+	if err:=ctx.Err();err!=nil { return err }
 	if target != nil {
 		if err := target.Validate(); err != nil {
 			return fmt.Errorf("invalid bundle target: %w", err)
@@ -66,7 +77,7 @@ func buildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 	if err != nil {
 		return err
 	}
-	plans, err := BuildComponentRepositoryPlan(releases, repos)
+	plans, err := buildComponentRepositoryPlanContext(ctx,releases,repos)
 	if err != nil {
 		return err
 	}
@@ -92,7 +103,7 @@ func buildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 			return fmt.Errorf("invalid component %q", plan.Name)
 		}
 		artifact := filepath.Join(stage, plan.Name+".tar.gz")
-		if err := buildComponentArchive(plan, artifact, target, protected[plan.Name]); err != nil {
+		if _,err := buildComponentArchiveManifestContext(ctx,plan,artifact,target,protected[plan.Name]);err!=nil {
 			return fmt.Errorf("build %s: %w", plan.Name, err)
 		}
 		f, err := os.Open(artifact)
@@ -100,7 +111,7 @@ func buildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 			return err
 		}
 		hasher := sha256.New()
-		size, copyErr := io.Copy(hasher, f)
+		size, copyErr := io.Copy(hasher, contextBundleReader{ctx:ctx,reader:f})
 		closeErr := f.Close()
 		if copyErr != nil {
 			return copyErr
@@ -136,7 +147,7 @@ func buildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
-	if err := writeBundle(tmp, packageJSON, bundleJSON, manifest, stage); err != nil {
+	if err := writeBundleContext(ctx,tmp,packageJSON,bundleJSON,manifest,stage); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -150,6 +161,7 @@ func buildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 	if err := VerifyMultiComponentPackageWithPolicy(tmpPath, protected); err != nil {
 		return fmt.Errorf("verify bundle: %w", err)
 	}
+	if err:=ctx.Err();err!=nil { return err }
 	if err := os.Link(tmpPath, outputPath); err != nil {
 		return fmt.Errorf("publish bundle: %w", err)
 	}
@@ -165,6 +177,10 @@ func validBundleComponentName(name string) bool {
 }
 
 func writeBundle(out *os.File, packageJSON, bundleJSON []byte, manifest BundleManifest, stage string) error {
+	return writeBundleContext(context.Background(),out,packageJSON,bundleJSON,manifest,stage)
+}
+
+func writeBundleContext(ctx context.Context,out *os.File,packageJSON,bundleJSON []byte,manifest BundleManifest,stage string)error {
 	gz := gzip.NewWriter(out)
 	tw := tar.NewWriter(gz)
 	writeBytes := func(name string, data []byte) error {
@@ -191,7 +207,7 @@ func writeBundle(out *os.File, packageJSON, bundleJSON []byte, manifest BundleMa
 			return err
 		}
 		hasher := sha256.New()
-		size, copyErr := io.CopyN(io.MultiWriter(tw, hasher), file, entry.Size)
+		size, copyErr := io.CopyN(io.MultiWriter(tw, hasher), contextBundleReader{ctx:ctx,reader:file}, entry.Size)
 		var extra [1]byte
 		var extraCount int
 		var readErr error

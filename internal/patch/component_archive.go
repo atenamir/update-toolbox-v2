@@ -51,6 +51,11 @@ func buildComponentArchive(plan ComponentRepositoryPlan, outputPath string, targ
 }
 
 func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target, extra []string) (PatchManifest, error) {
+	return buildComponentArchiveManifestContext(context.Background(),plan,outputPath,target,extra)
+}
+
+func buildComponentArchiveManifestContext(ctx context.Context,plan ComponentRepositoryPlan,outputPath string,target *runtimeconfig.Target,extra []string)(PatchManifest,error) {
+	if err:=ctx.Err();err!=nil { return PatchManifest{},err }
 	if target != nil {
 		if err := target.Validate(); err != nil {
 			return PatchManifest{}, err
@@ -69,7 +74,7 @@ func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath stri
 		return PatchManifest{}, fmt.Errorf("component versions are required")
 	}
 
-	changes, err := getComponentChanges(plan, extra)
+	changes, err := getComponentChangesContext(ctx,plan,extra)
 	if err != nil {
 		return PatchManifest{}, fmt.Errorf("read component changes: %w", err)
 	}
@@ -100,7 +105,7 @@ func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath stri
 		)
 
 		if change.Status == "M" || change.Status == "D" {
-			if err := setSourceIdentity(&manifest.Files[len(manifest.Files)-1], plan.RepoPath, plan.FromCommit); err != nil {
+			if err := setSourceIdentityContext(ctx,&manifest.Files[len(manifest.Files)-1], plan.RepoPath, plan.FromCommit); err != nil {
 				return PatchManifest{}, err
 			}
 		}
@@ -109,7 +114,7 @@ func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath stri
 			continue
 		}
 
-		blob, err := inspectComponentBlob(
+		blob, err := inspectComponentBlobContext(ctx,
 			plan.RepoPath,
 			plan.ToCommit,
 			change.Path,
@@ -149,7 +154,7 @@ func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath stri
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
 
-	if err := writeComponentArchive(
+	if err := writeComponentArchiveContext(ctx,
 		tmp,
 		plan.RepoPath,
 		manifest,
@@ -172,6 +177,7 @@ func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath stri
 		return PatchManifest{}, fmt.Errorf("verify component archive: %w", err)
 	}
 
+	if err:=ctx.Err();err!=nil { return PatchManifest{},err }
 	// Publish only when the destination does not exist.
 	if err := os.Link(tmpPath, outputPath); err != nil {
 		return PatchManifest{}, fmt.Errorf(
@@ -189,8 +195,14 @@ func writeComponentArchive(
 	manifest PatchManifest,
 	blobs map[string]componentBlob,
 ) error {
+	return writeComponentArchiveContext(context.Background(),output,repoPath,manifest,blobs)
+}
+
+func writeComponentArchiveContext(ctx context.Context,output *os.File,repoPath string,manifest PatchManifest,blobs map[string]componentBlob)error {
 	gz := gzip.NewWriter(output)
 	tw := tar.NewWriter(gz)
+	defer gz.Close()
+	defer tw.Close()
 
 	manifestData, err := json.MarshalIndent(
 		manifest,
@@ -228,7 +240,7 @@ func writeComponentArchive(
 			return err
 		}
 
-		hash, err := writeGitBlob(
+		hash, err := writeGitBlobContext(ctx,
 			tw,
 			repoPath,
 			blob,
@@ -265,6 +277,10 @@ func writeComponentArchive(
 func inspectComponentBlob(
 	repoPath, commit, path string,
 ) (componentBlob, error) {
+	return inspectComponentBlobContext(context.Background(),repoPath,commit,path)
+}
+
+func inspectComponentBlobContext(ctx context.Context,repoPath,commit,path string)(componentBlob,error) {
 	if !validPatchPath(path) {
 		return componentBlob{}, fmt.Errorf(
 			"unsafe path %q",
@@ -272,17 +288,13 @@ func inspectComponentBlob(
 		)
 	}
 
-	cmd := exec.Command(
-		"git",
+	output,err:=gitOutput(ctx,repoPath,
 		"ls-tree",
 		"-z",
 		commit,
 		"--",
 		":(literal)"+path,
 	)
-	cmd.Dir = repoPath
-
-	output, err := cmd.Output()
 	if err != nil {
 		return componentBlob{}, fmt.Errorf(
 			"git ls-tree: %w",
@@ -342,15 +354,11 @@ func inspectComponentBlob(
 		)
 	}
 
-	sizeCmd := exec.Command(
-		"git",
+	sizeOutput,err:=gitOutput(ctx,repoPath,
 		"cat-file",
 		"-s",
 		meta[2],
 	)
-	sizeCmd.Dir = repoPath
-
-	sizeOutput, err := sizeCmd.Output()
 	if err != nil {
 		return componentBlob{}, fmt.Errorf(
 			"read Git blob size: %w",
@@ -385,7 +393,11 @@ func writeGitBlob(
 	repoPath string,
 	blob componentBlob,
 ) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	return writeGitBlobContext(context.Background(),target,repoPath,blob)
+}
+
+func writeGitBlobContext(parent context.Context,target io.Writer,repoPath string,blob componentBlob)(string,error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(
 		ctx,
@@ -395,6 +407,7 @@ func writeGitBlob(
 		blob.objectID,
 	)
 	cmd.Dir = repoPath
+	cmd.Env=append(os.Environ(),"GIT_TERMINAL_PROMPT=0","GIT_NO_LAZY_FETCH=1","GIT_OPTIONAL_LOCKS=0")
 
 	var stderr boundedGitStderr
 	cmd.Stderr = &stderr
@@ -415,6 +428,8 @@ func writeGitBlob(
 		)
 	}
 
+	stopClose:=context.AfterFunc(ctx,func(){ _=source.Close() })
+	defer stopClose()
 	hasher := sha256.New()
 	writer := io.MultiWriter(target, hasher)
 

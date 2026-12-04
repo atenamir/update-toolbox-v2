@@ -2,9 +2,9 @@ package patch
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
-	"os/exec"
 	"regexp"
 	"strings"
 )
@@ -27,6 +27,10 @@ func GetComponentChanges(
 }
 
 func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]ComponentFileChange, error) {
+	return getComponentChangesContext(context.Background(),plan,extra)
+}
+
+func getComponentChangesContext(ctx context.Context,plan ComponentRepositoryPlan,extra []string)([]ComponentFileChange,error) {
 	if strings.TrimSpace(plan.Name) == "" ||
 		strings.TrimSpace(plan.RepoPath) == "" {
 		return nil, fmt.Errorf("component name and repository are required")
@@ -40,15 +44,14 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 		)
 	}
 
-	if err := checkGitRepository(plan.RepoPath); err != nil {
+	if err := checkGitRepositoryContext(ctx,plan.RepoPath); err != nil {
 		return nil, fmt.Errorf(
 			"component %q: %w",
 			plan.Name, err,
 		)
 	}
 
-	cmd := exec.Command(
-		"git",
+	output, err := gitOutput(ctx,plan.RepoPath,
 		"diff",
 		"--no-ext-diff",
 		"--no-textconv",
@@ -59,9 +62,6 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 		plan.ToCommit,
 		"--",
 	)
-	cmd.Dir = plan.RepoPath
-
-	output, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"git diff for %q: %w",
@@ -84,6 +84,7 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 		)
 	}
 
+	if (len(parts)-1)/2>maxComponentFiles { return nil,fmt.Errorf("too many Git changes") }
 	changes := make(
 		[]ComponentFileChange,
 		0,
@@ -128,7 +129,7 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 
 		switch status {
 		case "A", "M":
-			hash, err := hashGitFileAtCommit(
+			hash, err := hashGitFileAtCommitContext(ctx,
 				plan.RepoPath,
 				plan.ToCommit,
 				path,
@@ -162,12 +163,16 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 func hashGitFileAtCommit(
 	repoPath, commit, path string,
 ) (string, error) {
-	blob, err := inspectComponentBlob(repoPath, commit, path)
+	return hashGitFileAtCommitContext(context.Background(),repoPath,commit,path)
+}
+
+func hashGitFileAtCommitContext(ctx context.Context,repoPath,commit,path string)(string,error) {
+	blob, err := inspectComponentBlobContext(ctx,repoPath,commit,path)
 	if err != nil {
 		return "", err
 	}
 	if blob.size > maxComponentFileSize {
 		return "", fmt.Errorf("target Git blob exceeds file size limit: %q", path)
 	}
-	return writeGitBlob(io.Discard, repoPath, blob)
+	return writeGitBlobContext(ctx,io.Discard,repoPath,blob)
 }
