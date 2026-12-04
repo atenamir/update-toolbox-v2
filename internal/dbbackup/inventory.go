@@ -37,7 +37,7 @@ func (i Inventory) Validate() error {
 	}
 	total := 0
 	for n, object := range i.Objects {
-		total += len(object)+1
+		total += len(object) + 1
 		if total > maxInventoryBytes || (n > 0 && i.Objects[n-1] >= object) {
 			return errors.New("database object inventory must be bounded, sorted and unique")
 		}
@@ -48,10 +48,13 @@ func (i Inventory) Validate() error {
 		switch prefix {
 		case "TABLE":
 			kind, rest, ok := strings.Cut(name, ":")
-			if !ok { return errors.New("missing table type") }
+			if !ok {
+				return errors.New("missing table type")
+			}
 			switch kind {
 			case "BASE TABLE", "VIEW", "SEQUENCE", "SYSTEM VERSIONED":
-			default: return errors.New("unsupported database table type")
+			default:
+				return errors.New("unsupported database table type")
 			}
 			name = rest
 		case "ROUTINE":
@@ -78,25 +81,35 @@ func parseInventory(data []byte) (Inventory, error) {
 		return Inventory{}, errors.New("database inventory exceeds byte limit")
 	}
 	if len(data) != 0 {
-		if data[len(data)-1] != '\n' { return Inventory{}, errors.New("incomplete database inventory output") }
+		if data[len(data)-1] != '\n' {
+			return Inventory{}, errors.New("incomplete database inventory output")
+		}
 		out.Objects = strings.Split(string(data[:len(data)-1]), "\n")
 		sort.Strings(out.Objects)
 	}
 	return out, out.Validate()
 }
 
-func CaptureInventory(ctx context.Context, r Request) (Inventory,error) {
-	if ctx == nil { return Inventory{},errors.New("context required") }
-	if err := ctx.Err(); err != nil { return Inventory{},err }
-	if err := r.validate(); err != nil { return Inventory{},err }
-	args := []string{"compose","-f",r.ComposeFile,"run","--rm","--no-deps","-T","-e","MYSQL_PWD",r.DatabaseService,
-		"mariadb","--batch","--skip-column-names","--raw","--user="+r.Username,"--host="+r.Host,"--port="+r.Port,"--database="+r.Database,"--execute="+inventoryQuery}
-	cmd := exec.CommandContext(ctx,"docker",args...)
-	cmd.Env = append(os.Environ(),"MYSQL_PWD="+r.Password)
+func CaptureInventory(ctx context.Context, r Request) (Inventory, error) {
+	if ctx == nil {
+		return Inventory{}, errors.New("context required")
+	}
+	if err := ctx.Err(); err != nil {
+		return Inventory{}, err
+	}
+	if err := r.validate(); err != nil {
+		return Inventory{}, err
+	}
+	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD", r.DatabaseService,
+		"mariadb", "--batch", "--skip-column-names", "--raw", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database, "--execute=" + inventoryQuery}
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	var output bytes.Buffer
-	cmd.Stdout = &boundedDumpWriter{writer:&output,remaining:maxInventoryBytes}
+	cmd.Stdout = &boundedDumpWriter{writer: &output, remaining: maxInventoryBytes}
 	cmd.Stderr = io.Discard
-	if err := cmd.Run(); err != nil { return Inventory{},fmt.Errorf("database inventory query failed: %w",err) }
+	if err := cmd.Run(); err != nil {
+		return Inventory{}, fmt.Errorf("database inventory query failed: %w", err)
+	}
 	return parseInventory(output.Bytes())
 }
 
@@ -104,18 +117,30 @@ func CaptureInventory(ctx context.Context, r Request) (Inventory,error) {
 // objects exist. We cannot prove their provenance or safely drop them.
 // Missing source objects may be recreated by the verified SQL dump.
 func (i Inventory) CheckNoUnexpectedObjects(current Inventory) error {
-	if err := i.Validate(); err != nil { return err }
-	if err := current.Validate(); err != nil { return err }
-	expected := make(map[string]bool,len(i.Objects))
-	for _, object := range i.Objects { expected[object]=true }
+	if err := i.Validate(); err != nil {
+		return err
+	}
+	if err := current.Validate(); err != nil {
+		return err
+	}
+	expected := make(map[string]bool, len(i.Objects))
+	for _, object := range i.Objects {
+		expected[object] = true
+	}
 	for _, object := range current.Objects {
-		if !expected[object] { return errors.New("unexpected database objects; controlled schema reconciliation required before import") }
+		if !expected[object] {
+			return errors.New("unexpected database objects; controlled schema reconciliation required before import")
+		}
 	}
 	return nil
 }
 
 func (i Inventory) CheckEqual(current Inventory) error {
-	if err := i.CheckNoUnexpectedObjects(current); err != nil { return err }
-	if len(i.Objects)!=len(current.Objects) { return errors.New("database object inventory differs from approved snapshot") }
+	if err := i.CheckNoUnexpectedObjects(current); err != nil {
+		return err
+	}
+	if len(i.Objects) != len(current.Objects) {
+		return errors.New("database object inventory differs from approved snapshot")
+	}
 	return nil
 }

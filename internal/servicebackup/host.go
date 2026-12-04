@@ -72,7 +72,9 @@ func createHostSnapshot(ctx context.Context, cfg runtimeconfig.Config, component
 	var inventory *dbbackup.Inventory
 	if operationID != "" {
 		before, err := dbbackup.CaptureInventory(ctx, request)
-		if err != nil { return "", err }
+		if err != nil {
+			return "", err
+		}
 		inventory = &before
 	}
 	dump, err := dbbackup.Dump(ctx, request)
@@ -82,8 +84,12 @@ func createHostSnapshot(ctx context.Context, cfg runtimeconfig.Config, component
 	defer os.RemoveAll(dump.Directory)
 	if inventory != nil {
 		after, err := dbbackup.CaptureInventory(ctx, request)
-		if err != nil { return "", err }
-		if err := inventory.CheckEqual(after); err != nil { return "", fmt.Errorf("schema inventory changed during backup: %w",err) }
+		if err != nil {
+			return "", err
+		}
+		if err := inventory.CheckEqual(after); err != nil {
+			return "", fmt.Errorf("schema inventory changed during backup: %w", err)
+		}
 	}
 	r := Request{Service: component, StorageApp: service.StorageApp, DatabaseDump: dump, DatabaseInventory: inventory}
 	if operationID != "" {
@@ -108,15 +114,25 @@ func RestoreDatabaseFromOperation(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return err
 	}
-	if manifest.DatabaseInventory == nil { return errors.New("operation snapshot lacks database object inventory; offline reconciliation required") }
+	if manifest.DatabaseInventory == nil {
+		return errors.New("operation snapshot lacks database object inventory; offline reconciliation required")
+	}
 	before, err := dbbackup.CaptureInventory(ctx, request)
-	if err != nil { return err }
-	if err := manifest.DatabaseInventory.CheckNoUnexpectedObjects(before); err != nil { return err }
+	if err != nil {
+		return err
+	}
+	if err := manifest.DatabaseInventory.CheckNoUnexpectedObjects(before); err != nil {
+		return err
+	}
 	for _, entry := range manifest.Files {
 		if entry.Path == "database.sql" {
-			if err := dbbackup.ImportApprovedSQL(ctx, request, dbbackup.Result{Directory: dir, SQLPath: filepath.Join(dir, entry.Path), SHA256: entry.SHA256, Size: entry.Size, Database: request.Database}); err != nil { return err }
+			if err := dbbackup.ImportApprovedSQL(ctx, request, dbbackup.Result{Directory: dir, SQLPath: filepath.Join(dir, entry.Path), SHA256: entry.SHA256, Size: entry.Size, Database: request.Database}); err != nil {
+				return err
+			}
 			after, err := dbbackup.CaptureInventory(ctx, request)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			return manifest.DatabaseInventory.CheckEqual(after)
 		}
 	}

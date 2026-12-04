@@ -32,17 +32,17 @@ type Entry struct {
 }
 
 type Manifest struct {
-	FormatVersion int               `json:"format_version"`
-	Service       string            `json:"service"`
-	Files         []Entry           `json:"files"`
-	Identity      *SnapshotIdentity `json:"identity,omitempty"`
+	FormatVersion     int                 `json:"format_version"`
+	Service           string              `json:"service"`
+	Files             []Entry             `json:"files"`
+	Identity          *SnapshotIdentity   `json:"identity,omitempty"`
 	DatabaseInventory *dbbackup.Inventory `json:"database_inventory,omitempty"`
 }
 
 type Request struct {
-	Service      string
-	StorageApp   string          // absolute, approved lab storage/app path
-	DatabaseDump dbbackup.Result // completed and verified by dbbackup
+	Service           string
+	StorageApp        string          // absolute, approved lab storage/app path
+	DatabaseDump      dbbackup.Result // completed and verified by dbbackup
 	DatabaseInventory *dbbackup.Inventory
 }
 
@@ -267,7 +267,7 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		return "", err
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	manifest := Manifest{FormatVersion: 1, Service: r.Service, Files: entries, Identity: identity, DatabaseInventory:r.DatabaseInventory}
+	manifest := Manifest{FormatVersion: 1, Service: r.Service, Files: entries, Identity: identity, DatabaseInventory: r.DatabaseInventory}
 	if identity != nil {
 		manifest.FormatVersion = 2
 	}
@@ -365,8 +365,12 @@ func Verify(dir string) (Manifest, error) {
 		return zero, errors.New("unsupported service snapshot format")
 	}
 	if manifest.DatabaseInventory != nil {
-		if manifest.Identity == nil { return zero,errors.New("database inventory requires operation-bound snapshot") }
-		if err := manifest.DatabaseInventory.Validate(); err != nil { return zero,err }
+		if manifest.Identity == nil {
+			return zero, errors.New("database inventory requires operation-bound snapshot")
+		}
+		if err := manifest.DatabaseInventory.Validate(); err != nil {
+			return zero, err
+		}
 	}
 	if !allowedService(manifest.Service) || len(manifest.Files) == 0 || len(manifest.Files) > maxFiles {
 		return zero, errors.New("invalid service manifest")
