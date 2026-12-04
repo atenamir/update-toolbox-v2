@@ -73,6 +73,7 @@ func buildComponentArchive(plan ComponentRepositoryPlan, outputPath string, targ
 	}
 
 	manifest := PatchManifest{
+		FormatVersion: 2,
 		FromVersion: plan.FromTag,
 		ToVersion:   plan.ToTag,
 		Files:       make([]PatchFile, 0, len(changes)),
@@ -93,16 +94,8 @@ func buildComponentArchive(plan ComponentRepositoryPlan, outputPath string, targ
 		)
 
 		if change.Status == "M" || change.Status == "D" {
-			if _, err := inspectComponentBlob(
-				plan.RepoPath,
-				plan.FromCommit,
-				change.Path,
-			); err != nil {
-				return fmt.Errorf(
-					"source file %q: %w",
-					change.Path,
-					err,
-				)
+			if err := setSourceIdentity(&manifest.Files[len(manifest.Files)-1], plan.RepoPath, plan.FromCommit); err != nil {
+				return err
 			}
 		}
 

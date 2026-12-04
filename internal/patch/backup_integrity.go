@@ -84,6 +84,9 @@ func makeBackupIntegrityIndex(dir string, manifest PatchManifest, originalModes 
 		if err != nil {
 			return fmt.Errorf("hash backup %q: %w", item.Path, err)
 		}
+		if manifest.FormatVersion == 2 && hash != item.SourceSHA256 {
+			return fmt.Errorf("backup source hash mismatch for %q", item.Path)
+		}
 		entry := BackupIntegrityFile{Path: item.Path, SHA256: hash, Size: size}
 		if len(originalModes) > 0 {
 			mode, ok := originalModes[0][item.Path]
@@ -207,10 +210,10 @@ func readVerifiedBackupEntries(dir string, entries map[string]BackupIntegrityFil
 	if err := ValidatePatchManifest(manifest); err != nil {
 		return empty, fmt.Errorf("validate backup manifest: %w", err)
 	}
-	expected := make(map[string]bool, len(manifest.Files))
+	expected := make(map[string]PatchFile, len(manifest.Files))
 	for _, file := range manifest.Files {
 		if file.Status == "M" || file.Status == "D" {
-			expected[file.Path] = true
+			expected[file.Path] = file
 		}
 	}
 	if len(index.Files) != len(expected) {
@@ -218,7 +221,8 @@ func readVerifiedBackupEntries(dir string, entries map[string]BackupIntegrityFil
 	}
 	seen := make(map[string]bool, len(index.Files))
 	for _, entry := range index.Files {
-		if !expected[entry.Path] || seen[entry.Path] {
+		source, exists := expected[entry.Path]
+		if !exists || seen[entry.Path] {
 			return empty, fmt.Errorf("unexpected or repeated backup index path %q", entry.Path)
 		}
 		seen[entry.Path] = true
@@ -244,6 +248,9 @@ func readVerifiedBackupEntries(dir string, entries map[string]BackupIntegrityFil
 		}
 		if actual != entry.SHA256 || size != entry.Size {
 			return empty, fmt.Errorf("backup integrity mismatch for %q", entry.Path)
+		}
+		if manifest.FormatVersion == 2 && entry.SHA256 != source.SourceSHA256 {
+			return empty, fmt.Errorf("backup source hash mismatch for %q", entry.Path)
 		}
 		if entries != nil {
 			entries[entry.Path] = entry

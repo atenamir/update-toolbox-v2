@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -224,6 +225,11 @@ func checkApplyTargets(
 					file.Path,
 				)
 			}
+			if manifest.FormatVersion == 2 {
+				if err := checkSourceIdentity(installed, relativePath, info, file); err != nil {
+					return err
+				}
+			}
 
 		default:
 			return fmt.Errorf(
@@ -390,5 +396,21 @@ func applyArchiveFiles(
 		}
 	}
 
+	return nil
+}
+
+// Git's mode tracks the owner executable bit; customer permission and
+// ownership policy is independent of the Git tree's conventional 0644/0755.
+func checkSourceIdentity(root *os.Root, path string, info os.FileInfo, file PatchFile) error {
+	digest, err := hashRootFile(root, path)
+	if err != nil {
+		return fmt.Errorf("hash installed source %q: %w", file.Path, err)
+	}
+	if digest != file.SourceSHA256 {
+		return fmt.Errorf("source file drift: %q", file.Path)
+	}
+	if runtime.GOOS != "windows" && uint32(info.Mode().Perm())&0100 != file.SourceMode&0100 {
+		return fmt.Errorf("source executable mode drift: %q", file.Path)
+	}
 	return nil
 }

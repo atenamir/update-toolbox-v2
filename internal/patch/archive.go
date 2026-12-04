@@ -54,6 +54,9 @@ func validPatchPath(name string) bool {
 
 // ValidatePatchManifest checks archive metadata before writing.
 func ValidatePatchManifest(manifest PatchManifest) error {
+	if manifest.FormatVersion != 0 && manifest.FormatVersion != 2 {
+		return fmt.Errorf("unsupported patch manifest format %d", manifest.FormatVersion)
+	}
 	if manifest.Target != nil {
 		if err := manifest.Target.Validate(); err != nil {
 			return fmt.Errorf("invalid patch target: %w", err)
@@ -82,8 +85,14 @@ func ValidatePatchManifest(manifest PatchManifest) error {
 			)
 		}
 
+		if err := validateSourceIdentity(manifest.FormatVersion, file); err != nil {
+			return err
+		}
 		switch file.Status {
 		case "A", "M":
+			if manifest.FormatVersion == 2 && file.Mode == 0 {
+				return fmt.Errorf("missing target mode for %q", file.Path)
+			}
 			if file.Mode != 0 && file.Mode != 0644 && file.Mode != 0755 {
 				return fmt.Errorf("unsupported target mode for %q", file.Path)
 			}
@@ -233,4 +242,22 @@ func targetPatchMode(file PatchFile) uint32 {
 		return 0644
 	}
 	return file.Mode
+}
+
+func validateSourceIdentity(format int, file PatchFile) error {
+	if format == 0 || file.Status == "A" {
+		if file.SourceSHA256 != "" || file.SourceMode != 0 {
+			return fmt.Errorf("unexpected source identity for %q", file.Path)
+		}
+		return nil
+	}
+	if len(file.SourceSHA256) != 64 || strings.IndexFunc(file.SourceSHA256, func(c rune) bool {
+		return !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')
+	}) >= 0 {
+		return fmt.Errorf("missing or invalid source SHA256 for %q", file.Path)
+	}
+	if file.SourceMode != 0644 && file.SourceMode != 0755 {
+		return fmt.Errorf("invalid source mode for %q", file.Path)
+	}
+	return nil
 }
