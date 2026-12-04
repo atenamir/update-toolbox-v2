@@ -225,17 +225,12 @@ func VerifyMultiComponentPackage(path string) error {
 }
 
 func VerifyMultiComponentPackageWithPolicy(path string, protected map[string][]string) error {
-	f, err := os.Open(path)
+	stream, err := openBoundedArchive(path, maxBundleContentSize+maxTarOverheadBytes)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+	defer stream.Close()
+	tr := stream.tar
 	readJSON := func(expected string, max int64) ([]byte, error) {
 		hdr, err := tr.Next()
 		if err != nil {
@@ -288,11 +283,13 @@ func VerifyMultiComponentPackageWithPolicy(path string, protected map[string][]s
 	if len(changes) == 0 || len(changes) != len(manifest.Components) {
 		return fmt.Errorf("component list mismatch")
 	}
+	var totalSize int64
 	for i, component := range manifest.Components {
 		wanted := changes[i]
-		if !validBundleComponentName(component.Name) || component.Name != wanted.Name || component.FromVersion != wanted.FromVersion || component.ToVersion != wanted.ToVersion || component.Archive != "components/"+component.Name+".tar.gz" || component.Size < 0 || component.Size > 32<<30 || len(component.SHA256) != 64 {
+		if !validBundleComponentName(component.Name) || component.Name != wanted.Name || component.FromVersion != wanted.FromVersion || component.ToVersion != wanted.ToVersion || component.Archive != "components/"+component.Name+".tar.gz" || component.Size < 0 || component.Size > maxBundleContentSize-totalSize || len(component.SHA256) != 64 {
 			return fmt.Errorf("invalid component manifest for %q", component.Name)
 		}
+		totalSize += component.Size
 		if _, err := hex.DecodeString(component.SHA256); err != nil {
 			return err
 		}
@@ -349,7 +346,7 @@ func VerifyMultiComponentPackageWithPolicy(path string, protected map[string][]s
 		}
 		return err
 	}
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	if err := stream.finish(); err != nil {
 		return fmt.Errorf("invalid gzip trailer: %w", err)
 	}
 	return nil

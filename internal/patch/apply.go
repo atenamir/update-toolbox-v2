@@ -2,7 +2,6 @@ package patch
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"fmt"
 	"io"
 	"os"
@@ -245,24 +244,18 @@ func applyArchiveFiles(
 	manifest PatchManifest,
 ) error {
 
-	archive, err := os.Open(archivePath)
+	stream, err := openBoundedArchive(archivePath, maxArchiveSize+maxTarOverheadBytes)
 	if err != nil {
 		return err
 	}
-	defer archive.Close()
-
-	gz, err := gzip.NewReader(archive)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
+	defer stream.Close()
 
 	actions := make(map[string]string, len(manifest.Files))
 	for _, file := range manifest.Files {
 		actions[file.Path] = file.Status
 	}
 
-	tr := tar.NewReader(gz)
+	tr := stream.tar
 	written := make(map[string]bool)
 
 	for {
@@ -368,6 +361,9 @@ func applyArchiveFiles(
 		written[patchPath] = true
 	}
 
+	if err := stream.finish(); err != nil {
+		return err
+	}
 	for _, file := range manifest.Files {
 		relativePath, err := filepath.Localize(file.Path)
 		if err != nil {

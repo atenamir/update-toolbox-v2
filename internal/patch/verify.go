@@ -2,14 +2,12 @@ package patch
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 )
 
@@ -38,19 +36,12 @@ func ReadVerifiedPatchManifest(
 	archivePath string,
 ) (PatchManifest, error) {
 
-	file, err := os.Open(archivePath)
+	stream, err := openBoundedArchive(archivePath, maxArchiveSize+maxTarOverheadBytes)
 	if err != nil {
-		return PatchManifest{}, fmt.Errorf("open patch: %w", err)
+		return PatchManifest{}, err
 	}
-	defer file.Close()
-
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return PatchManifest{}, fmt.Errorf("open gzip: %w", err)
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
+	defer stream.Close()
+	tr := stream.tar
 
 	var manifest PatchManifest
 	manifestFound := false
@@ -89,6 +80,7 @@ func ReadVerifiedPatchManifest(
 		}
 
 		if header.Size < 0 ||
+			header.Size > maxComponentFileSize ||
 			header.Size > maxArchiveSize-totalSize {
 			return PatchManifest{}, fmt.Errorf(
 				"archive size limit exceeded",
@@ -183,7 +175,7 @@ func ReadVerifiedPatchManifest(
 	}
 
 	//================ Consume remaining gzip data to check its trailer and CRC ======================
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	if err := stream.finish(); err != nil {
 		return PatchManifest{}, fmt.Errorf(
 			"invalid gzip data: %w",
 			err,

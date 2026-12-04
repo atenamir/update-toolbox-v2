@@ -2,7 +2,6 @@ package patch
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -62,19 +61,12 @@ func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir s
 
 	defer os.RemoveAll(stage)
 
-	f, err := os.Open(bundlePath)
+	stream, err := openBoundedArchive(bundlePath, maxBundleContentSize+maxTarOverheadBytes)
 	if err != nil {
-		return empty, fmt.Errorf("open bundle: %w", err)
+		return empty, err
 	}
-	defer f.Close()
-
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return empty, fmt.Errorf("open bundle gzip: %w", err)
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
+	defer stream.Close()
+	tr := stream.tar
 
 	packageData, err := readBundleMetadata(
 		tr, "package.json",
@@ -292,7 +284,7 @@ func ExtractVerifiedMultiComponentPackageWithPolicy(bundlePath, destinationDir s
 	}
 
 	// Consume gzip to detect checksum/trailer errors.
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	if err := stream.finish(); err != nil {
 		return empty, fmt.Errorf("invalid gzip stream: %w", err)
 	}
 
