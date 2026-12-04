@@ -3,6 +3,8 @@ package patch
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,4 +25,10 @@ func TestCancelledGeneratorsDoNotPublish(t *testing.T) {
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatal("canceled artifact published")
 	}
+}
+
+func TestGitOutputLimitCannotBeBypassedByCopy(t *testing.T) {
+	b:=boundedGitOutput{limit:8}
+	_,err:=io.Copy(&b,io.LimitReader(strings.NewReader("0123456789"),10))
+	if err==nil || b.buffer.Len()>8 { t.Fatalf("unbounded Git output %d %v",b.buffer.Len(),err) }
 }

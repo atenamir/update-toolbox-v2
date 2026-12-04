@@ -33,24 +33,25 @@ func gitOutput(ctx context.Context, repoPath string, args ...string) ([]byte, er
 	cmd.Dir = repoPath
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
 	cmd.WaitDelay = 5 * time.Second
-	var stdout boundedGitOutput
+	stdout := boundedGitOutput{limit:64<<20}
 	var stderr boundedGitStderr
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("git %s failed: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return stdout.Bytes(), nil
+	return stdout.buffer.Bytes(), nil
 }
 
-type boundedGitOutput struct{ bytes.Buffer }
+// Do not embed bytes.Buffer: its ReadFrom method would bypass the bounded Write.
+type boundedGitOutput struct {
+	buffer bytes.Buffer
+	limit int
+}
 
-func (b *boundedGitOutput) Write(p []byte) (int, error) {
-	const limit = 64 << 20
-	if len(p) > limit-b.Len() {
-		return 0, fmt.Errorf("Git output exceeds limit")
-	}
-	return b.Buffer.Write(p)
+func (b *boundedGitOutput) Write(p []byte)(int,error) {
+	if len(p)>b.limit-b.buffer.Len() { return 0,fmt.Errorf("Git output exceeds limit") }
+	return b.buffer.Write(p)
 }
 
 // ResolveTag resolves a tag to an immutable commit hash.

@@ -130,28 +130,6 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 					return
 				}
 				defer func() { <-heavy }()
-				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-				defer r.Body.Close()
-				var request struct {
-					BundlePath string `json:"bundle_path"`
-				}
-				decoder := json.NewDecoder(r.Body)
-				decoder.DisallowUnknownFields()
-				if err := decoder.Decode(&request); err != nil {
-					http.Error(w, "invalid request", http.StatusBadRequest)
-					return
-				}
-				var trailing any
-				if err := decoder.Decode(&trailing); err != io.EOF {
-					http.Error(w, "invalid request", http.StatusBadRequest)
-					return
-				}
-				scoped, cleanup, err := snapshotPreflightScopeContext(r.Context(), cfg, application.PreflightRequest{BundlePath: request.BundlePath})
-				if err != nil {
-					http.Error(w, "bundle outside approved inventory", http.StatusUnprocessableEntity)
-					return
-				}
-				defer cleanup()
 				// Keep the normal server write timeout for read-only endpoints.
 				// This explicitly enabled staging route has a bounded longer deadline.
 				if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
@@ -168,6 +146,28 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 					activeMu.Unlock()
 					cancel()
 				}()
+				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+				defer r.Body.Close()
+				var request struct {
+					BundlePath string `json:"bundle_path"`
+				}
+				decoder := json.NewDecoder(r.Body)
+				decoder.DisallowUnknownFields()
+				if err := decoder.Decode(&request); err != nil {
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				var trailing any
+				if err := decoder.Decode(&trailing); err != io.EOF {
+					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				scoped, cleanup, err := snapshotPreflightScopeContext(ctx, cfg, application.PreflightRequest{BundlePath: request.BundlePath})
+				if err != nil {
+					http.Error(w, "bundle outside approved inventory", http.StatusUnprocessableEntity)
+					return
+				}
+				defer cleanup()
 				result, err := service.RunStagingUpdate(ctx, *cfg, scoped.BundlePath)
 				if err != nil {
 					http.Error(w, "staging update failed; inspect operation state", http.StatusConflict)
