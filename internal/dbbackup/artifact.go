@@ -102,7 +102,7 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 }
 
 type boundedDumpWriter struct {
-	writer io.Writer
+	writer    io.Writer
 	remaining int64
 }
 

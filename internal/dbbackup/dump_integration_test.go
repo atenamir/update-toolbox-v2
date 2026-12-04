@@ -140,18 +140,18 @@ services:
 		t.Fatalf("round-trip mismatch: source=%q restored=%q", original, restored)
 	}
 	if out, err := sqlExec("ALTER TABLE lab_records ADD COLUMN migrated INT; DELETE FROM lab_records WHERE id=2;", "lab_source", false); err != nil {
-		t.Fatalf("simulate partial migration: %v %s", err,out)
+		t.Fatalf("simulate partial migration: %v %s", err, out)
 	}
 	if err := ImportVerifiedDump(runCtx, request, dump); err != nil {
 		t.Fatalf("Go verified import: %v", err)
 	}
 	restored, err = sqlExec("SELECT GROUP_CONCAT(CONCAT(id,':',label) ORDER BY id SEPARATOR ',') FROM lab_records", "lab_source", false)
 	if err != nil || restored != original {
-		t.Fatalf("verified import failed to restore rows: %q %v", restored,err)
+		t.Fatalf("verified import failed to restore rows: %q %v", restored, err)
 	}
 	columns, err := sqlExec("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='lab_records' AND column_name='migrated'", "lab_source", false)
 	if err != nil || columns != "0" {
-		t.Fatalf("verified import failed to restore schema: %q %v", columns,err)
+		t.Fatalf("verified import failed to restore schema: %q %v", columns, err)
 	}
 	t.Logf("PASS real MariaDB Go Dump -> verified Go import -> schema and row recovery: %s (%d bytes)", project, dump.Size)
 }

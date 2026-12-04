@@ -40,14 +40,14 @@ type Result struct {
 	SQLPath   string `json:"sql_path"`
 	SHA256    string `json:"sha256"`
 	Size      int64  `json:"size"`
-	Database string `json:"database,omitempty"`
+	Database  string `json:"database,omitempty"`
 }
 
 type dumpMetadata struct {
 	FormatVersion int    `json:"format_version"`
 	SHA256        string `json:"sha256"`
 	Size          int64  `json:"size"`
-	Database string `json:"database,omitempty"`
+	Database      string `json:"database,omitempty"`
 }
 
 func (r Request) validate() error {

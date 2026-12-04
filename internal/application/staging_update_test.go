@@ -159,20 +159,28 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 
 func TestRecoveryPlanChecksumRejectsCorruption(t *testing.T) {
 	dir := t.TempDir()
-	runner := &stagingRunner{workspace:dir}
+	runner := &stagingRunner{workspace: dir}
 	if err := runner.saveRecoveryPlan("operation-fixture"); err != nil {
 		t.Fatal(err)
 	}
 	root, err := os.OpenRoot(dir)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer root.Close()
-	if _, err := readRecoveryPlan(root,"recovery-plan.json"); err != nil { t.Fatal(err) }
-	path := filepath.Join(dir,"recovery-plan.json")
+	if _, err := readRecoveryPlan(root, "recovery-plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "recovery-plan.json")
 	data, err := os.ReadFile(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	data = append(data, ' ')
-	if err := os.WriteFile(path,data,0600); err != nil { t.Fatal(err) }
-	if _, err := readRecoveryPlan(root,"recovery-plan.json"); err == nil {
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readRecoveryPlan(root, "recovery-plan.json"); err == nil {
 		t.Fatal("corrupted recovery plan accepted")
 	}
 }

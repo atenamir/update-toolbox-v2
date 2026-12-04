@@ -71,8 +71,8 @@ func ImportVerifiedDump(ctx context.Context, r Request, backup Result) error {
 	}
 	defer input.Close()
 	h := sha256.New()
-	reader := cancelReader{ctx:ctx, reader:source}
-	if _, err := io.CopyN(io.MultiWriter(input,h), reader, backup.Size); err != nil {
+	reader := cancelReader{ctx: ctx, reader: source}
+	if _, err := io.CopyN(io.MultiWriter(input, h), reader, backup.Size); err != nil {
 		return err
 	}
 	var extra [1]byte
@@ -83,7 +83,7 @@ func ImportVerifiedDump(ctx context.Context, r Request, backup Result) error {
 		return err
 	}
 	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD",
-		r.DatabaseService, "mariadb", "--binary-mode", "--user="+r.Username, "--host="+r.Host, "--port="+r.Port, "--database="+r.Database}
+		r.DatabaseService, "mariadb", "--binary-mode", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database}
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	cmd.Stdin = input
@@ -97,11 +97,13 @@ func ImportVerifiedDump(ctx context.Context, r Request, backup Result) error {
 }
 
 type cancelReader struct {
-	ctx context.Context
+	ctx    context.Context
 	reader io.Reader
 }
 
-func (r cancelReader) Read(p []byte) (int,error) {
-	if err := r.ctx.Err(); err != nil { return 0,err }
+func (r cancelReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
 	return r.reader.Read(p)
 }
