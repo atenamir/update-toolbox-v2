@@ -26,6 +26,8 @@ type Inventory struct {
 	SchemaSHA256 string   `json:"schema_sha256,omitempty"`
 }
 
+var ErrUnexpectedObjects = errors.New("unexpected database objects; controlled schema reconciliation required before import")
+
 const maxInventoryBytes = 8 << 20
 const maxInventoryObjects = 50000
 
@@ -198,7 +200,7 @@ func (i Inventory) CheckNoUnexpectedObjects(current Inventory) error {
 	}
 	for _, object := range current.Objects {
 		if !expected[object] {
-			return errors.New("unexpected database objects; controlled schema reconciliation required before import")
+			return ErrUnexpectedObjects
 		}
 	}
 	return nil

@@ -102,6 +102,10 @@ func createHostSnapshot(ctx context.Context, cfg runtimeconfig.Config, component
 // approved operation, service and configured database. The orchestrator must
 // establish write isolation and perform schema/health reconciliation.
 func RestoreDatabaseFromOperation(ctx context.Context, cfg runtimeconfig.Config, component, operationID, sourceVersion string) error {
+	return RestoreDatabaseWithReconcile(ctx,cfg,component,operationID,sourceVersion,nil)
+}
+
+func RestoreDatabaseWithReconcile(ctx context.Context,cfg runtimeconfig.Config,component,operationID,sourceVersion string,reconcile func(context.Context)error)error{
 	if cfg.DurableBackupDir == "" || !snapshotID.MatchString(operationID) {
 		return errors.New("approved durable backup and operation required")
 	}
@@ -122,7 +126,11 @@ func RestoreDatabaseFromOperation(ctx context.Context, cfg runtimeconfig.Config,
 		return err
 	}
 	if err := manifest.DatabaseInventory.CheckNoUnexpectedObjects(before); err != nil {
-		return err
+		if !errors.Is(err,dbbackup.ErrUnexpectedObjects)||reconcile==nil{return err}
+		if err:=reconcile(ctx);err!=nil{return err}
+		current,err:=dbbackup.CaptureInventory(ctx,request)
+		if err!=nil{return err}
+		if err:=manifest.DatabaseInventory.CheckNoUnexpectedObjects(current);err!=nil{return err}
 	}
 	for _, entry := range manifest.Files {
 		if entry.Path == "database.sql" {

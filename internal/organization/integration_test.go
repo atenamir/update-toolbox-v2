@@ -139,6 +139,10 @@ func TestMariaDBTenantIsolationAndTransactionalRollback(t *testing.T) {
 	if err := Restore(ctx, db, "toolbox_lab", 1, cascade, writeCascade, cascadeSnapshot, save); err != nil {
 		t.Fatal(err)
 	}
+	// A stable parent payload can be restored without deleting an unchanged child.
+	sqlRun("UPDATE standard SET payload='parent-only-change' WHERE id=100")
+	if err:=Restore(ctx,db,"toolbox_lab",1,cascade,writeCascade,cascadeSnapshot,save);err!=nil{t.Fatal("stable parent restore",err)}
+	if err:=db.QueryRowContext(ctx,"SELECT payload FROM domain WHERE id=101").Scan(&own);err!=nil||own!="original-child"{t.Fatal("unchanged child affected",err)}
 	sqlRun("CREATE TABLE external_reference (id INT PRIMARY KEY, standard_id BIGINT NOT NULL, FOREIGN KEY (standard_id) REFERENCES standard(id) ON DELETE CASCADE) ENGINE=InnoDB")
 	sqlRun("INSERT INTO external_reference VALUES (1,100)")
 	sqlRun("UPDATE standard SET payload='second' WHERE id=100")

@@ -70,3 +70,22 @@ func TestOperationQueriesReadSameDurableJournal(t *testing.T) {
 		t.Fatal("history did not preserve successful operation")
 	}
 }
+
+func TestStalePlatformReceiptReconciliation(t *testing.T){
+	cfg:=runtimeconfig.Default()
+	cfg.StateDir=filepath.Join(t.TempDir(),"state")
+	if err:=os.Mkdir(cfg.StateDir,0700);err!=nil{t.Fatal(err)}
+	j,err:=orchestrator.OpenJournal(cfg.StateDir);if err!=nil{t.Fatal(err)}
+	lock,err:=j.Acquire();if err!=nil{t.Fatal(err)}
+	id,err:=orchestrator.NewOperationID();if err!=nil{t.Fatal(err)}
+	m,err:=orchestrator.NewStateManager(orchestrator.ExecutionPlan{FromVersion:"1",ToVersion:"2",Steps:[]orchestrator.Step{{Number:1,Component:"baadbaan",Action:orchestrator.ActionVerify}}});if err!=nil{t.Fatal(err)}
+	if err:=m.StartStep(1);err!=nil{t.Fatal(err)}
+	if err:=m.SucceedStep(1);err!=nil{t.Fatal(err)}
+	if err:=j.Save(lock,id,m.Snapshot());err!=nil{t.Fatal(err)}
+	p:=PlatformReceipt{Filename:"release.utbx",OperationID:id,Status:"running"}
+	if got:=ReconcilePlatformReceipt(cfg,p);got.Status=="succeeded"{t.Fatal("active lock ignored")}
+	if err:=lock.Release();err!=nil{t.Fatal(err)}
+	if got:=ReconcilePlatformReceipt(cfg,p);got.Status!="succeeded"||got.Progress.Percent!=100{t.Fatalf("stale receipt not reconciled: %+v",got)}
+	p.OperationID="ffffffffffffffffffffffffffffffff"
+	if got:=ReconcilePlatformReceipt(cfg,p);got.Status=="succeeded"{t.Fatal("wrong journal matched")}
+}

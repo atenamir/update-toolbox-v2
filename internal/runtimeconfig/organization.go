@@ -5,6 +5,8 @@ import (
 )
 
 type OrganizationConfig struct {
+	MaxSnapshotMiB int `json:"max_snapshot_mib,omitempty"`
+	MaxRows int `json:"max_rows,omitempty"`
 	DSNEnv string `json:"dsn_env"`
 	// Tables must be in parent-before-child restore order, approved against the
 	// deployed schema. Mutable is an explicit subset; shared V1 tables cannot
@@ -18,6 +20,7 @@ func (c Config) validateOrganization() error {
 	if o == nil {
 		return nil
 	}
+	if o.MaxSnapshotMiB<0||o.MaxSnapshotMiB>256||o.MaxRows<0||o.MaxRows>1000000{return errors.New("invalid organization snapshot limits")}
 	if !c.StagingExecution || c.Target.OS != "linux" || c.StateDir == "" || c.DurableBackupDir == "" {
 		return errors.New("organization operations require explicit Linux staging and durable directories")
 	}

@@ -218,6 +218,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		}
 		if backupMode == "native" {
 			names = append(names, component+".writer-fence-check")
+			if _,ok:=cfg.Commands[component+".schema-reconcile"];ok{names=append(names,component+".schema-reconcile")}
 		}
 		if publicProbes != 0 {
 			names = append(names, component+".public-health-check")

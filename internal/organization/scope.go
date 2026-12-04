@@ -40,6 +40,7 @@ func fingerprintOutsideScope(ctx context.Context, tx *sql.Tx, rule Rule, id uint
 	defer rows.Close()
 	var hashes [][sha256.Size]byte
 	var total int64
+	limit:=limits(ctx)
 	for rows.Next() {
 		values := make([][]byte, len(table.Columns))
 		dest := make([]any, len(values))
@@ -61,7 +62,7 @@ func fingerprintOutsideScope(ctx context.Context, tx *sql.Tx, rule Rule, id uint
 			_, _ = h.Write(value)
 			total += int64(len(value)) + int64(len(frame))
 		}
-		if len(hashes) >= maxRows || total > MaxSnapshotBytes {
+		if len(hashes) >= limit.Rows || total > int64(limit.Bytes) {
 			return zero, errors.New("outside-tenant verification exceeds resource limit")
 		}
 		var digest [sha256.Size]byte
