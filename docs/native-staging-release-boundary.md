@@ -38,3 +38,7 @@ integration and legacy dependencies, full database-object reconciliation,
 tenant-scoped organization backup/restore, self-update, real worker and
 scheduler isolation, actual VM reboot/fault injection, and product acceptance.
 Do not enable customer execution merely because the staging tests pass.
+
+## Security and verification
+
+The initial govulncheck run 47314869204 reported 15 reachable standard-library vulnerabilities on Go 1.26.4. The highest fixed version in the scanner output was Go 1.26.11; the module minimum is raised accordingly. All tests and the vulnerability scan must pass on the new revision. Native backup and recovery passed all nine synthetic integration jobs in staging run 47313995674 on 9bb5b8fc0c1f1948a15533bcaa2f6e83c17be6e0; that result does not certify later revisions or production installations.
