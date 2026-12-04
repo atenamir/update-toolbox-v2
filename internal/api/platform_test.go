@@ -180,10 +180,10 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 		return res
 	}
 	type view struct {
-		Completed bool `json:"is_complated"`
-		Failed bool `json:"is_failed"`
-		Percent int `json:"percent_value"`
-		Code string `json:"code"`
+		Completed   bool   `json:"is_complated"`
+		Failed      bool   `json:"is_failed"`
+		Percent     int    `json:"percent_value"`
+		Code        string `json:"code"`
 		OperationID string `json:"operation_id"`
 	}
 	status := func() view {
@@ -204,7 +204,7 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	start()
 	last := 0
 	intermediate := false
-	deadline := time.Now().Add(20*time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		v := status()
 		if v.Failed || v.Percent < last || v.Percent > 100 {
@@ -223,7 +223,7 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("platform update timed out")
 		}
-		time.Sleep(20*time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

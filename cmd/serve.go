@@ -81,10 +81,10 @@ func newServeCmd() *cobra.Command {
 				if err == http.ErrServerClosed {
 					err = nil
 				}
-				return errors.Join(err, shutdownServer(server,handler, loaded.StagingExecution))
+				return errors.Join(err, shutdownServer(server, handler, loaded.StagingExecution))
 			case <-cmd.Context().Done():
 				stopHost()
-				return shutdownServer(server,handler,loaded.StagingExecution)
+				return shutdownServer(server, handler, loaded.StagingExecution)
 			}
 		},
 	}
