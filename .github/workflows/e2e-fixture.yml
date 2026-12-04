@@ -12,6 +12,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Real Go MariaDB dump and verified import
+        env:
+          TOOLBOX_DB_INTEGRATION: "1"
+        run: go test -count=1 -v ./internal/dbbackup -run TestMariaDBDumpRestoreIntegration
       - name: Validate fixture
         run: docker compose -f tests/e2e/compose.yaml config --quiet
       - name: Database failure and recovery fixture

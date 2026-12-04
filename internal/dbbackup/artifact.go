@@ -16,7 +16,7 @@ import (
 
 // writeVerifiedDump owns the shared file lifecycle for native and Docker dumps.
 // Provider-specific command arguments and credential policy belong to adapters.
-func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret string, label string) (Result, error) {
+func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret string, label string, database string) (Result, error) {
 	var zero Result
 	if ctx == nil || cmd == nil {
 		return zero, errors.New("dump context and command are required")
@@ -41,7 +41,7 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 		return zero, fmt.Errorf("create SQL output: %w", err)
 	}
 	hash := sha256.New()
-	cmd.Stdout = io.MultiWriter(output, hash)
+	cmd.Stdout = &boundedDumpWriter{writer: io.MultiWriter(output, hash), remaining: maxSQLDumpBytes}
 	var stderr limitedStderr
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
@@ -74,7 +74,7 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 		return zero, errors.New("database dump was empty")
 	}
 	digest := hex.EncodeToString(hash.Sum(nil))
-	meta := dumpMetadata{FormatVersion: 1, SHA256: digest, Size: st.Size()}
+	meta := dumpMetadata{FormatVersion: 1, SHA256: digest, Size: st.Size(), Database: database}
 	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return zero, err
@@ -98,5 +98,19 @@ func writeVerifiedDump(ctx context.Context, prefix string, cmd *exec.Cmd, secret
 		return zero, fmt.Errorf("verify database dump: %w", err)
 	}
 	complete = true
-	return Result{Directory: directory, SQLPath: path, SHA256: digest, Size: st.Size()}, nil
+	return Result{Directory: directory, SQLPath: path, SHA256: digest, Size: st.Size(), Database: database}, nil
+}
+
+type boundedDumpWriter struct {
+	writer io.Writer
+	remaining int64
+}
+
+func (w *boundedDumpWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > w.remaining {
+		return 0, errors.New("SQL dump exceeds size limit")
+	}
+	n, err := w.writer.Write(p)
+	w.remaining -= int64(n)
+	return n, err
 }

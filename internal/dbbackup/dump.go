@@ -40,12 +40,14 @@ type Result struct {
 	SQLPath   string `json:"sql_path"`
 	SHA256    string `json:"sha256"`
 	Size      int64  `json:"size"`
+	Database string `json:"database,omitempty"`
 }
 
 type dumpMetadata struct {
 	FormatVersion int    `json:"format_version"`
 	SHA256        string `json:"sha256"`
 	Size          int64  `json:"size"`
+	Database string `json:"database,omitempty"`
 }
 
 func (r Request) validate() error {
@@ -107,7 +109,7 @@ func Dump(ctx context.Context, r Request) (Result, error) {
 	}
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
-	return writeVerifiedDump(ctx, "toolbox-dbbackup-*", cmd, r.Password, "database dump command")
+	return writeVerifiedDump(ctx, "toolbox-dbbackup-*", cmd, r.Password, "database dump command", r.Database)
 }
 
 // limitedStderr prevents external commands from exhausting memory.
@@ -129,6 +131,12 @@ func (b *limitedStderr) String() string { return string(b.data) }
 // Verify detects corruption of a completed dump at rest; it is not proof of
 // SQL restorability or authenticity against an attacker able to rewrite both files.
 func Verify(dir string) error {
+	return verifyDump(dir, nil)
+}
+
+const maxSQLDumpBytes int64 = 32 << 30
+
+func verifyDump(dir string, expected *Result) error {
 	if dir == "" || !filepath.IsAbs(dir) {
 		return errors.New("dump directory must be absolute")
 	}
@@ -180,8 +188,11 @@ func Verify(dir string) error {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return err
 	}
-	if meta.FormatVersion != 1 || meta.Size <= 0 || len(meta.SHA256) != 64 {
+	if meta.FormatVersion != 1 || meta.Size <= 0 || meta.Size > maxSQLDumpBytes || len(meta.SHA256) != 64 {
 		return errors.New("invalid SQL dump integrity metadata")
+	}
+	if expected != nil && (meta.Database != expected.Database || meta.SHA256 != expected.SHA256 || meta.Size != expected.Size) {
+		return errors.New("SQL backup identity differs from approved snapshot")
 	}
 	info, err = root.Lstat("database.sql")
 	if err != nil {

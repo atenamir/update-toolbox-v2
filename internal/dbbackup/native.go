@@ -46,7 +46,7 @@ func NativeDump(ctx context.Context, r NativeRequest) (Result, error) {
 	cmd := exec.CommandContext(ctx, "mariadb-dump", args...)
 	// The local Unix socket selects the authenticated OS principal.
 	cmd.Env = filteredNativeEnv(os.Environ())
-	return writeVerifiedDump(ctx, "toolbox-native-dbbackup-*", cmd, "", "native mariadb-dump")
+	return writeVerifiedDump(ctx, "toolbox-native-dbbackup-*", cmd, "", "native mariadb-dump", r.Database)
 }
 
 // Strip inherited credential environment variables so that the local socket
