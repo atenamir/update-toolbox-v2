@@ -57,7 +57,7 @@ func RestoreStorageToCopy(ctx context.Context, backupDir string) (string, error)
 		if err != nil {
 			return "", err
 		}
-		copied, err := copyHashed(src, dest, relative, relative)
+		copied, err := copyHashed(ctx, src, dest, relative, relative, entry.Size)
 		if err != nil {
 			return "", fmt.Errorf("restore storage file %q: %w", entry.Path, err)
 		}
