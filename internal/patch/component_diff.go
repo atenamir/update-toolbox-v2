@@ -93,6 +93,10 @@ func GetComponentChanges(
 		status := string(parts[i])
 		path := string(parts[i+1])
 
+		if protectedPatchPath(path) {
+			continue
+		}
+
 		if !validPatchPath(path) ||
 			strings.EqualFold(path, "manifest.json") ||
 			strings.EqualFold(path, "version.txt") {

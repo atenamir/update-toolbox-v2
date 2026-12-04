@@ -43,6 +43,7 @@ func validPatchPath(name string) bool {
 		!strings.Contains(name, ":") &&
 		!strings.ContainsRune(name, '\x00') &&
 		path.Clean(name) == name &&
+		portablePatchPath(name) &&
 		name != ".." &&
 		!strings.HasPrefix(name, "../")
 }

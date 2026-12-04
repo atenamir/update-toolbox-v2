@@ -55,14 +55,19 @@ func ValidateChangedFiles(files []ChangedFile) error {
 		}
 
 		// manifest.json is reserved for package metadata.
-		if file.Path == "manifest.json" {
+		if strings.EqualFold(file.Path, "manifest.json") {
 			return fmt.Errorf("reserved patch path %q", file.Path)
 		}
 
-		if seen[file.Path] {
+		if protectedPatchPath(file.Path) {
+			return fmt.Errorf("protected patch path %q", file.Path)
+		}
+
+		key := strings.ToLower(file.Path)
+		if seen[key] {
 			return fmt.Errorf("duplicate patch path %q", file.Path)
 		}
-		seen[file.Path] = true
+		seen[key] = true
 
 		switch file.Status {
 		case "A", "M", "D":

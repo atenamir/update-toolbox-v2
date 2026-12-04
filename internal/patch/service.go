@@ -51,6 +51,15 @@ func CreatePatchForTarget(manifestPath, repoPath, outputPath string, target *run
 		)
 	}
 
+	// Never read protected customer configuration into a generated patch.
+	filtered := changedFiles[:0]
+	for _, file := range changedFiles {
+		if !protectedPatchPath(file.Path) {
+			filtered = append(filtered, file)
+		}
+	}
+	changedFiles = filtered
+
 	// 4. Build the manifest with SHA-256 hashes.
 	patchManifest, err := BuildPatchManifestWithHashes(
 		repoPath,
