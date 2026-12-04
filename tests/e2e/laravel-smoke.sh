@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Real Laravel/Composer infrastructure fixture. No customer source or secrets.
 set -euo pipefail
+binary="$(realpath "${1:?toolbox binary required}")"
 cd "$(dirname "${BASH_SOURCE[0]}")/laravel"
 export LARAVEL_FIXTURE_ROOT="$(mktemp -d)"
 project="toolbox-laravel-${RANDOM}-$$"
 export LARAVEL_FIXTURE_IMAGE="${project}:local"
 dc() { docker compose -p "$project" -f compose.yaml "$@"; }
 cleanup() {
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    dc logs --tail=80 php || true
+    dc exec -T php curl -sS -i http://127.0.0.1:8000/toolbox-fixture || true
+  fi
   dc down --volumes --remove-orphans || true
   docker image rm "$LARAVEL_FIXTURE_IMAGE" >/dev/null 2>&1 || true
   # The fixture tree is created only for this run; containers may own files.
@@ -16,12 +22,39 @@ cleanup() {
 trap cleanup EXIT
 dc build php
 dc up -d --wait --wait-timeout 180 db
-dc run --rm --no-deps -T -w /fixture php composer create-project --no-interaction --no-scripts --no-plugins --prefer-dist laravel/laravel app '^12.0'
+dc run --rm --no-deps -T -w /fixture php composer create-project --no-interaction --no-scripts --no-plugins --no-dev --prefer-dist laravel/laravel app '^12.0'
 app() { dc run --rm --no-deps -T php "$@"; }
 app php -v
 app composer --version
 app sh -c 'cp .env.example .env && composer dump-autoload --no-interaction --no-scripts --no-plugins && php artisan package:discover && php artisan key:generate --force'
 app php artisan --version
+# Build a real Composer dependency update, then use the Go signed vendor
+# artifact commands to prepare a target tree without network access.
+mkdir -p "$LARAVEL_FIXTURE_ROOT/local-package/src"
+cat > "$LARAVEL_FIXTURE_ROOT/local-package/composer.json" <<'JSON'
+{"name":"fixture/probe","version":"1.0.0","autoload":{"psr-4":{"Fixture\\Probe\\":"src/"}}}
+JSON
+cat > "$LARAVEL_FIXTURE_ROOT/local-package/src/Version.php" <<'PHP'
+<?php namespace Fixture\Probe; class Version { public static function value(): string { return "1.0.0"; } }
+PHP
+app composer config repositories.fixture path ../local-package
+app env COMPOSER_MIRROR_PATH_REPOS=1 composer require fixture/probe:1.0.0 --no-scripts --no-plugins --no-interaction --update-no-dev
+cp "$LARAVEL_FIXTURE_ROOT/app/composer.lock" "$LARAVEL_FIXTURE_ROOT/source.lock"
+sed -i 's/1\.0\.0/1.1.0/g' "$LARAVEL_FIXTURE_ROOT/local-package/composer.json" "$LARAVEL_FIXTURE_ROOT/local-package/src/Version.php"
+app env COMPOSER_MIRROR_PATH_REPOS=1 composer require fixture/probe:1.1.0 --no-scripts --no-plugins --no-interaction --update-no-dev
+public="$("$binary" patch signing-key-create "$LARAVEL_FIXTURE_ROOT/seed")"
+"$binary" patch vendor-create "$LARAVEL_FIXTURE_ROOT/source.lock" "$LARAVEL_FIXTURE_ROOT/app" "$LARAVEL_FIXTURE_ROOT/vendor-artifact" --key "$LARAVEL_FIXTURE_ROOT/seed"
+rm "$LARAVEL_FIXTURE_ROOT/seed"
+verified="$("$binary" patch vendor-extract "$LARAVEL_FIXTURE_ROOT/vendor-artifact" "$LARAVEL_FIXTURE_ROOT/source.lock" --public-key "$public")"
+# Artifact extraction is a separate private tree; no live application mutation.
+mv "$verified" "$LARAVEL_FIXTURE_ROOT/verified-offline"
+docker run --rm --network none -v "$LARAVEL_FIXTURE_ROOT/verified-offline:/app" -w /app "$LARAVEL_FIXTURE_IMAGE" sh -ec '
+  mkdir -p app database/factories database/seeders
+  COMPOSER_DISABLE_NETWORK=1 composer dump-autoload --no-scripts --no-plugins --no-interaction
+  composer check-platform-reqs --no-dev
+  php -r '"'"'require "vendor/autoload.php"; exit(\Fixture\Probe\Version::value() === "1.1.0" ? 0 : 1);'"'"'
+'
+echo 'PASS: signed Go vendor artifact extracted and actual Composer dependency loaded offline'
 app php artisan migrate --force
 # A dedicated route and migration, using the real framework and SQL driver.
 app sh -c 'cat >> routes/web.php <<'"'"'PHP'"'"'

@@ -12,5 +12,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build exact Toolbox revision
+        run: go build -o "$RUNNER_TEMP/toolbox" .
       - name: Real isolated PHP Laravel MariaDB fixture
-        run: bash tests/e2e/laravel-smoke.sh
+        run: bash tests/e2e/laravel-smoke.sh "$RUNNER_TEMP/toolbox"
