@@ -22,16 +22,16 @@ type Config struct {
 	BundlePublicKey        string `json:"bundle_public_key,omitempty"`
 	RequireBundleSignature bool   `json:"require_bundle_signature,omitempty"`
 
-	Target       Target                      `json:"target"`
-	BackupDir    string                      `json:"backup_dir"`
-	StateDir     string                      `json:"state_dir,omitempty"`
-	BundleRoot   string                      `json:"bundle_root,omitempty"`
-	VersionFiles map[string]string           `json:"version_files,omitempty"`
-	MaxParallel  int                         `json:"max_parallel"`
-	Commands     map[string]Command          `json:"commands,omitempty"`
-	Workflows    map[string][]string         `json:"workflows,omitempty"`
-	Services     map[string]ServiceInventory `json:"services,omitempty"`
-	ProtectedPaths map[string][]string `json:"protected_paths,omitempty"`
+	Target         Target                      `json:"target"`
+	BackupDir      string                      `json:"backup_dir"`
+	StateDir       string                      `json:"state_dir,omitempty"`
+	BundleRoot     string                      `json:"bundle_root,omitempty"`
+	VersionFiles   map[string]string           `json:"version_files,omitempty"`
+	MaxParallel    int                         `json:"max_parallel"`
+	Commands       map[string]Command          `json:"commands,omitempty"`
+	Workflows      map[string][]string         `json:"workflows,omitempty"`
+	Services       map[string]ServiceInventory `json:"services,omitempty"`
+	ProtectedPaths map[string][]string         `json:"protected_paths,omitempty"`
 }
 
 type Target struct {

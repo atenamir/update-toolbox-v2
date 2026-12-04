@@ -168,7 +168,7 @@ type stagingRunner struct {
 	backedUp              []string
 	mutationStarted       bool
 	trafficReleaseStarted bool
-	protectedPaths map[string][]string
+	protectedPaths        map[string][]string
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
