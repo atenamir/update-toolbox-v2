@@ -98,11 +98,17 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}()
 	// Reserve an operator-selected floor on every involved local volume.
 	// Individual copy and restore size checks remain mandatory.
-	phase="Disk capacity admission"
-	if cfg.MinFreeSpaceMiB>0{
-		paths:=[]string{cfg.StateDir,os.TempDir()}
-		if cfg.StagingNativeServiceBackup{paths=append(paths,cfg.DurableBackupDir)}
-		for _,p:=range paths{if err:=runtimeconfig.CheckCopySpace(p,uint64(cfg.MinFreeSpaceMiB)<<20);err!=nil{return zero,err}}
+	phase = "Disk capacity admission"
+	if cfg.MinFreeSpaceMiB > 0 {
+		paths := []string{cfg.StateDir, os.TempDir()}
+		if cfg.StagingNativeServiceBackup {
+			paths = append(paths, cfg.DurableBackupDir)
+		}
+		for _, p := range paths {
+			if err := runtimeconfig.CheckCopySpace(p, uint64(cfg.MinFreeSpaceMiB)<<20); err != nil {
+				return zero, err
+			}
+		}
 	}
 	phase = "Patch capture"
 	log.event("INFO", "Capturing patch ...")

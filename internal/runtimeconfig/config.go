@@ -19,7 +19,7 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
-	MinFreeSpaceMiB int `json:"min_free_space_mib,omitempty"`
+	MinFreeSpaceMiB            int                 `json:"min_free_space_mib,omitempty"`
 	UpdateTimeoutSeconds       int                 `json:"update_timeout_seconds,omitempty"`
 	LogFile                    string              `json:"log_file,omitempty"`
 	LogMaxSizeMB               int                 `json:"log_max_size_mb,omitempty"`
@@ -146,7 +146,7 @@ func Load(path string) (Config, error) {
 		{"TOOLBOX_LOG_MAX_SIZE_MB", &c.LogMaxSizeMB},
 		{"TOOLBOX_LOG_MAX_BACKUPS", &c.LogMaxBackups},
 		{"TOOLBOX_UPDATE_TIMEOUT_SECONDS", &c.UpdateTimeoutSeconds},
-		{"TOOLBOX_MIN_FREE_SPACE_MIB",&c.MinFreeSpaceMiB},
+		{"TOOLBOX_MIN_FREE_SPACE_MIB", &c.MinFreeSpaceMiB},
 	} {
 		if raw, ok := os.LookupEnv(item.name); ok {
 			n, err := strconv.Atoi(raw)
@@ -180,7 +180,9 @@ func (c Config) UpdateTimeout() time.Duration {
 }
 
 func (c Config) Validate() error {
-	if c.MinFreeSpaceMiB<0||c.MinFreeSpaceMiB>1048576{return fmt.Errorf("invalid minimum free disk space")}
+	if c.MinFreeSpaceMiB < 0 || c.MinFreeSpaceMiB > 1048576 {
+		return fmt.Errorf("invalid minimum free disk space")
+	}
 	if c.UpdateTimeoutSeconds < 0 || c.UpdateTimeoutSeconds > 86400 {
 		return fmt.Errorf("update timeout must be at most 86400 seconds")
 	}
