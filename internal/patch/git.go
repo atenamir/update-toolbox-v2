@@ -5,9 +5,9 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 type ChangedFile struct {
@@ -17,39 +17,48 @@ type ChangedFile struct {
 
 // runGit executes Git without invoking a shell.
 func executeGitCommand(repoPath string, args ...string) ([]byte, error) {
-	return gitOutput(context.Background(),repoPath,args...)
+	return gitOutput(context.Background(), repoPath, args...)
 }
 
-func gitOutput(ctx context.Context,repoPath string,args ...string)([]byte,error) {
-	if ctx==nil || len(args)==0 { return nil,fmt.Errorf("Git context and command required") }
-	ctx,cancel:=context.WithTimeout(ctx,2*time.Minute)
+func gitOutput(ctx context.Context, repoPath string, args ...string) ([]byte, error) {
+	if ctx == nil || len(args) == 0 {
+		return nil, fmt.Errorf("Git context and command required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if err:=ctx.Err();err!=nil { return nil,err }
-	cmd:=exec.CommandContext(ctx,"git",args...)
-	cmd.Dir=repoPath
-	cmd.Env=append(os.Environ(),"GIT_TERMINAL_PROMPT=0","GIT_NO_LAZY_FETCH=1","GIT_OPTIONAL_LOCKS=0")
-	cmd.WaitDelay=5*time.Second
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = repoPath
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
+	cmd.WaitDelay = 5 * time.Second
 	var stdout boundedGitOutput
 	var stderr boundedGitStderr
-	cmd.Stdout=&stdout
-	cmd.Stderr=&stderr
-	if err:=cmd.Run();err!=nil { return nil,fmt.Errorf("git %s failed: %w: %s",args[0],err,strings.TrimSpace(stderr.String())) }
-	return stdout.Bytes(),nil
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git %s failed: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
 }
 
-type boundedGitOutput struct { bytes.Buffer }
-func (b *boundedGitOutput) Write(p []byte)(int,error) {
-	const limit=64<<20
-	if len(p)>limit-b.Len() { return 0,fmt.Errorf("Git output exceeds limit") }
+type boundedGitOutput struct{ bytes.Buffer }
+
+func (b *boundedGitOutput) Write(p []byte) (int, error) {
+	const limit = 64 << 20
+	if len(p) > limit-b.Len() {
+		return 0, fmt.Errorf("Git output exceeds limit")
+	}
 	return b.Buffer.Write(p)
 }
 
 // ResolveTag resolves a tag to an immutable commit hash.
 func ResolveTag(repoPath, tag string) (string, error) {
-	return resolveTagContext(context.Background(),repoPath,tag)
+	return resolveTagContext(context.Background(), repoPath, tag)
 }
 
-func resolveTagContext(ctx context.Context,repoPath,tag string)(string,error) {
+func resolveTagContext(ctx context.Context, repoPath, tag string) (string, error) {
 	if tag == "" || strings.HasPrefix(tag, "-") {
 		return "", fmt.Errorf("invalid git tag %q", tag)
 	}
@@ -65,9 +74,11 @@ func resolveTagContext(ctx context.Context,repoPath,tag string)(string,error) {
 		return "", fmt.Errorf("resolve tag %q: %w", tag, err)
 	}
 
-	commit:=strings.TrimSpace(string(output))
-	if !commitIDPattern.MatchString(commit) { return "",fmt.Errorf("tag did not resolve to a valid commit") }
-	return commit,nil
+	commit := strings.TrimSpace(string(output))
+	if !commitIDPattern.MatchString(commit) {
+		return "", fmt.Errorf("tag did not resolve to a valid commit")
+	}
+	return commit, nil
 }
 
 // GetChangedFiles returns changes between two Git tags.

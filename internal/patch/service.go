@@ -25,25 +25,31 @@ func CreatePatchForTarget(manifestPath, repoPath, outputPath string, target *run
 }
 
 func CreatePatchWithConfig(manifestPath, repoPath, outputPath string, cfg runtimeconfig.Config) (PatchManifest, error) {
-	return CreatePatchWithConfigContext(context.Background(),manifestPath,repoPath,outputPath,cfg)
+	return CreatePatchWithConfigContext(context.Background(), manifestPath, repoPath, outputPath, cfg)
 }
 
-func CreatePatchWithConfigContext(ctx context.Context,manifestPath,repoPath,outputPath string,cfg runtimeconfig.Config)(PatchManifest,error) {
+func CreatePatchWithConfigContext(ctx context.Context, manifestPath, repoPath, outputPath string, cfg runtimeconfig.Config) (PatchManifest, error) {
 	if err := cfg.Validate(); err != nil {
 		return PatchManifest{}, err
 	}
-	return createPatchForTargetContext(ctx,manifestPath,repoPath,outputPath,&cfg.Target,cfg.AllProtectedPaths())
+	return createPatchForTargetContext(ctx, manifestPath, repoPath, outputPath, &cfg.Target, cfg.AllProtectedPaths())
 }
 
 func createPatchForTarget(manifestPath, repoPath, outputPath string, target *runtimeconfig.Target, extra []string) (PatchManifest, error) {
-	return createPatchForTargetContext(context.Background(),manifestPath,repoPath,outputPath,target,extra)
+	return createPatchForTargetContext(context.Background(), manifestPath, repoPath, outputPath, target, extra)
 }
 
-func CreatePatchContext(ctx context.Context,manifestPath,repoPath,outputPath string)(PatchManifest,error) { return createPatchForTargetContext(ctx,manifestPath,repoPath,outputPath,nil,nil) }
+func CreatePatchContext(ctx context.Context, manifestPath, repoPath, outputPath string) (PatchManifest, error) {
+	return createPatchForTargetContext(ctx, manifestPath, repoPath, outputPath, nil, nil)
+}
 
-func createPatchForTargetContext(ctx context.Context,manifestPath,repoPath,outputPath string,target *runtimeconfig.Target,extra []string)(PatchManifest,error) {
-	if ctx==nil { return PatchManifest{},fmt.Errorf("context required") }
-	if err:=ctx.Err();err!=nil { return PatchManifest{},err }
+func createPatchForTargetContext(ctx context.Context, manifestPath, repoPath, outputPath string, target *runtimeconfig.Target, extra []string) (PatchManifest, error) {
+	if ctx == nil {
+		return PatchManifest{}, fmt.Errorf("context required")
+	}
+	if err := ctx.Err(); err != nil {
+		return PatchManifest{}, err
+	}
 	if target != nil {
 		if err := target.Validate(); err != nil {
 			return PatchManifest{}, err
@@ -67,21 +73,21 @@ func createPatchForTargetContext(ctx context.Context,manifestPath,repoPath,outpu
 
 	// Resolve once, then use the same pinned commits for diff, source and
 	// target hashes, and archive publication as the multi-component path.
-	fromCommit, err := resolveTagContext(ctx,repoPath, from.Version)
+	fromCommit, err := resolveTagContext(ctx, repoPath, from.Version)
 	if err != nil {
 		return PatchManifest{}, err
 	}
-	toCommit, err := resolveTagContext(ctx,repoPath, to.Version)
+	toCommit, err := resolveTagContext(ctx, repoPath, to.Version)
 	if err != nil {
 		return PatchManifest{}, err
 	}
 	if fromCommit == toCommit {
 		return PatchManifest{}, fmt.Errorf("source and target commits are identical")
 	}
-	if output,err:=gitOutput(ctx,repoPath,"merge-base","--is-ancestor",fromCommit,toCommit);err!=nil {
+	if output, err := gitOutput(ctx, repoPath, "merge-base", "--is-ancestor", fromCommit, toCommit); err != nil {
 		return PatchManifest{}, fmt.Errorf("target is not a proven descendant of source: %s: %w", strings.TrimSpace(string(output)), err)
 	}
-	return buildComponentArchiveManifestContext(ctx,ComponentRepositoryPlan{
+	return buildComponentArchiveManifestContext(ctx, ComponentRepositoryPlan{
 		Name: "standalone", RepoPath: repoPath,
 		FromTag: from.Version, ToTag: to.Version,
 		FromCommit: fromCommit, ToCommit: toCommit,

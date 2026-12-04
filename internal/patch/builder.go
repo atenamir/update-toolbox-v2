@@ -1,8 +1,8 @@
 package patch
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -189,18 +189,18 @@ func WritePatchManifest(
 // setSourceIdentity uses a pinned Git blob, not the working tree or a
 // movable tag. Git records executable status, not deployment ownership.
 func setSourceIdentity(file *PatchFile, repoPath, commit string) error {
-	return setSourceIdentityContext(context.Background(),file,repoPath,commit)
+	return setSourceIdentityContext(context.Background(), file, repoPath, commit)
 }
 
-func setSourceIdentityContext(ctx context.Context,file *PatchFile,repoPath,commit string)error {
-	blob, err := inspectComponentBlobContext(ctx,repoPath,commit,file.Path)
+func setSourceIdentityContext(ctx context.Context, file *PatchFile, repoPath, commit string) error {
+	blob, err := inspectComponentBlobContext(ctx, repoPath, commit, file.Path)
 	if err != nil {
 		return fmt.Errorf("inspect source %q: %w", file.Path, err)
 	}
 	if blob.size > maxComponentFileSize {
 		return fmt.Errorf("source blob exceeds size limit: %q", file.Path)
 	}
-	digest, err := writeGitBlobContext(ctx,io.Discard,repoPath,blob)
+	digest, err := writeGitBlobContext(ctx, io.Discard, repoPath, blob)
 	if err != nil {
 		return fmt.Errorf("hash source %q: %w", file.Path, err)
 	}

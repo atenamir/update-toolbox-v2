@@ -25,11 +25,13 @@ func BuildComponentRepositoryPlan(
 	releases []Manifest,
 	repositoryPaths map[string]string,
 ) ([]ComponentRepositoryPlan, error) {
-	return buildComponentRepositoryPlanContext(context.Background(),releases,repositoryPaths)
+	return buildComponentRepositoryPlanContext(context.Background(), releases, repositoryPaths)
 }
 
-func buildComponentRepositoryPlanContext(ctx context.Context,releases []Manifest,repositoryPaths map[string]string)([]ComponentRepositoryPlan,error) {
-	if err:=ctx.Err();err!=nil { return nil,err }
+func buildComponentRepositoryPlanContext(ctx context.Context, releases []Manifest, repositoryPaths map[string]string) ([]ComponentRepositoryPlan, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	changes, err := GetChangedComponents(releases)
 	if err != nil {
 		return nil, fmt.Errorf("detect component changes: %w", err)
@@ -84,7 +86,7 @@ func buildComponentRepositoryPlanContext(ctx context.Context,releases []Manifest
 			)
 		}
 
-		if err := checkGitRepositoryContext(ctx,absolutePath); err != nil {
+		if err := checkGitRepositoryContext(ctx, absolutePath); err != nil {
 			return nil, fmt.Errorf(
 				"invalid repository for %q: %w",
 				change.Name, err,
@@ -118,7 +120,7 @@ func buildComponentRepositoryPlanContext(ctx context.Context,releases []Manifest
 		if fromCommit == toCommit {
 			return nil, fmt.Errorf("component %q tags resolve to same commit", change.Name)
 		}
-		if output, err := gitOutput(ctx,absolutePath,"merge-base","--is-ancestor",fromCommit,toCommit);err!=nil {
+		if output, err := gitOutput(ctx, absolutePath, "merge-base", "--is-ancestor", fromCommit, toCommit); err != nil {
 			return nil, fmt.Errorf("component %q target is not a proven descendant of source: %s: %w", change.Name, strings.TrimSpace(string(output)), err)
 		}
 
@@ -136,16 +138,20 @@ func buildComponentRepositoryPlanContext(ctx context.Context,releases []Manifest
 }
 
 func checkGitRepository(repoPath string) error {
-	return checkGitRepositoryContext(context.Background(),repoPath)
+	return checkGitRepositoryContext(context.Background(), repoPath)
 }
 
-func checkGitRepositoryContext(ctx context.Context,repoPath string)error {
-	output,err:=gitOutput(ctx,repoPath,"rev-parse","--is-inside-work-tree")
-	if err!=nil { return err }
-	if strings.TrimSpace(string(output))!="true" { return fmt.Errorf("path is not a Git working tree") }
+func checkGitRepositoryContext(ctx context.Context, repoPath string) error {
+	output, err := gitOutput(ctx, repoPath, "rev-parse", "--is-inside-work-tree")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(output)) != "true" {
+		return fmt.Errorf("path is not a Git working tree")
+	}
 	return nil
 }
 
-func resolveComponentTag(repoPath,tag string)(string,error) {
-	return resolveTagContext(context.Background(),repoPath,tag)
+func resolveComponentTag(repoPath, tag string) (string, error) {
+	return resolveTagContext(context.Background(), repoPath, tag)
 }
