@@ -11,10 +11,11 @@ migrations (including failure), cache handling and readiness.
 The fixture builds a real local Composer package upgrade, signs the prepared
 vendor tree with the Go vendor artifact command, verifies and extracts it
 against the source lockfile, and checks the new dependency and platform
-requirements inside a container with networking disabled. The artifact is
-standalone: it does not yet participate in the multi-component update or its
-rollback transaction. Keep the existing Composer fail-closed guard enabled
-until that integration is implemented and tested. Never treat a prepared
+requirements inside a container with networking disabled. The fixture also folds the authenticated vendor changes into a signed
+multi-component bundle and exercises component apply/recover offline,
+checking both the upgraded and restored package versions. The Git-only
+Composer guard remains enabled; full product execution acceptance is still
+required. Never treat a prepared
 vendor directory as trusted solely because its installed package metadata
 matches composer.lock; the build environment and signing key must be trusted.
 
@@ -40,5 +41,5 @@ disk failure acceptance test are still required.
 These are real framework and database tests, not Baadbaan or Technical Risk
 product acceptance. Framework dependencies are resolved during fixture build.
 Product inventory, actual supervisor/worker/scheduler coordination, special
-legacy vendor packages, end-to-end dependency rollback, and real deployment
+legacy vendor packages, product-specific dependency rollback, and real deployment
 parity must be established before removing the staging-only guard.
