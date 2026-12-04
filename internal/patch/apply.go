@@ -187,7 +187,13 @@ func checkApplyTargets(
 		return err
 	}
 
+	if _, err := planPathTransitions(installed, manifest.Files, false); err != nil {
+		return err
+	}
 	for _, file := range manifest.Files {
+		if file.Status == "A" {
+			continue
+		}
 		relativePath, err := filepath.Localize(file.Path)
 		if err != nil {
 			return err
@@ -196,21 +202,6 @@ func checkApplyTargets(
 		info, statErr := installed.Lstat(relativePath)
 
 		switch file.Status {
-		case "A":
-			if statErr == nil {
-				return fmt.Errorf(
-					"added file already exists: %q",
-					file.Path,
-				)
-			}
-			if !os.IsNotExist(statErr) {
-				return fmt.Errorf(
-					"inspect %q: %w",
-					file.Path,
-					statErr,
-				)
-			}
-
 		case "M", "D":
 			if statErr != nil {
 				return fmt.Errorf(
@@ -261,6 +252,13 @@ func applyArchiveFiles(
 		actions[file.Path] = file.Status
 	}
 
+	plan, err := planPathTransitions(root, manifest.Files, false)
+	if err != nil {
+		return err
+	}
+	if err := plan.remove(root); err != nil {
+		return err
+	}
 	tr := stream.tar
 	written := make(map[string]bool)
 
@@ -371,28 +369,8 @@ func applyArchiveFiles(
 		return err
 	}
 	for _, file := range manifest.Files {
-		relativePath, err := filepath.Localize(file.Path)
-		if err != nil {
-			return err
-		}
-
-		switch file.Status {
-		case "A", "M":
-			if !written[file.Path] {
-				return fmt.Errorf(
-					"missing patch content for %q",
-					file.Path,
-				)
-			}
-
-		case "D":
-			if err := root.Remove(relativePath); err != nil {
-				return fmt.Errorf(
-					"delete %q: %w",
-					file.Path,
-					err,
-				)
-			}
+		if file.Status != "D" && !written[file.Path] {
+			return fmt.Errorf("missing patch content for %q", file.Path)
 		}
 	}
 

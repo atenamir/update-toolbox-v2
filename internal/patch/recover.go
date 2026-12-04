@@ -111,6 +111,13 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 		return "", fmt.Errorf("recovery preflight: %w", err)
 	}
 
+	plan, err := planPathTransitions(recovered, manifest.Files, true)
+	if err != nil {
+		return "", err
+	}
+	if err := plan.remove(recovered); err != nil {
+		return "", err
+	}
 	for _, file := range manifest.Files {
 		relativePath, err := filepath.Localize(file.Path)
 		if err != nil {
@@ -118,14 +125,6 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 		}
 
 		switch file.Status {
-		case "A":
-			if err := recovered.Remove(relativePath); err != nil {
-				return "", fmt.Errorf(
-					"remove added file %q: %w",
-					file.Path, err,
-				)
-			}
-
 		case "M", "D":
 			mode, ok := modes[file.Path]
 			if !ok {
@@ -190,17 +189,7 @@ func checkRecoveryTargets(
 				)
 			}
 
-		case "D":
-			_, err := installed.Lstat(relativePath)
-			if err == nil {
-				return fmt.Errorf(
-					"deleted file exists again: %q",
-					file.Path,
-				)
-			}
-			if !os.IsNotExist(err) {
-				return fmt.Errorf("inspect deleted file %q: %w", file.Path, err)
-			}
+
 		}
 
 		if file.Status == "M" || file.Status == "D" {

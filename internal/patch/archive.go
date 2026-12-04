@@ -125,7 +125,10 @@ func ValidatePatchManifest(manifest PatchManifest) error {
 		}
 	}
 
-	return ValidateChangedFiles(changedFiles)
+	if err := ValidateChangedFiles(changedFiles); err != nil {
+		return err
+	}
+	return validateManifestPathTrees(manifest.Files)
 }
 
 // CreatePatchArchive writes a component patch archive.
