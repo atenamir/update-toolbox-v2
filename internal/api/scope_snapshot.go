@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,10 @@ import (
 // snapshotPreflightScope consumes only rooted file handles and passes private
 // copies to the application. Request paths are never reopened by Preflight.
 func snapshotPreflightScope(cfg *runtimeconfig.Config, r application.PreflightRequest) (application.PreflightRequest, func(), error) {
+	return snapshotPreflightScopeContext(context.Background(), cfg, r)
+}
+
+func snapshotPreflightScopeContext(ctx context.Context, cfg *runtimeconfig.Config, r application.PreflightRequest) (application.PreflightRequest, func(), error) {
 	noop := func() {}
 	if cfg == nil {
 		return r, noop, nil
@@ -42,11 +47,11 @@ func snapshotPreflightScope(cfg *runtimeconfig.Config, r application.PreflightRe
 		return r, noop, fmt.Errorf("bundle must be inside approved root")
 	}
 	r.BundlePath = filepath.Join(dir, "bundle.tar.gz")
-	if err := copyScopedFile(root, relative, r.BundlePath, 64<<30); err != nil {
+	if err := copyScopedFileContext(ctx, root, relative, r.BundlePath, 64<<30); err != nil {
 		return r, noop, err
 	}
 	if cfg.BundlePublicKey != "" {
-		if err := copyScopedFile(root, relative+".sig", r.BundlePath+".sig", patch.SignatureSize); err != nil {
+		if err := copyScopedFileContext(ctx, root, relative+".sig", r.BundlePath+".sig", patch.SignatureSize); err != nil {
 			return r, noop, fmt.Errorf("required signature unavailable: %w", err)
 		}
 	}
@@ -58,7 +63,7 @@ func snapshotPreflightScope(cfg *runtimeconfig.Config, r application.PreflightRe
 			return r, noop, err
 		}
 		target := filepath.Join(dir, component+".version")
-		copyErr := copyScopedFile(parent, filepath.Base(approved), target, 4096)
+		copyErr := copyScopedFileContext(ctx, parent, filepath.Base(approved), target, 4096)
 		closeErr := parent.Close()
 		if copyErr != nil {
 			return r, noop, copyErr
@@ -74,6 +79,11 @@ func snapshotPreflightScope(cfg *runtimeconfig.Config, r application.PreflightRe
 }
 
 func copyScopedFile(root *os.Root, name, target string, limit int64) error {
+	return copyScopedFileContext(context.Background(), root, name, target, limit)
+}
+
+func copyScopedFileContext(ctx context.Context, root *os.Root, name, target string, limit int64) error {
+	if err := ctx.Err(); err != nil { return err }
 	info, err := root.Lstat(name)
 	if err != nil {
 		return err
@@ -97,7 +107,8 @@ func copyScopedFile(root *os.Root, name, target string, limit int64) error {
 	if err != nil {
 		return err
 	}
-	n, copyErr := io.Copy(dst, io.LimitReader(src, info.Size()+1))
+	n, copyErr := io.Copy(dst, io.LimitReader(scopedReader{ctx:ctx, reader:src}, info.Size()+1))
+	after, statErr := src.Stat()
 	closeErr := dst.Close()
 	if copyErr != nil {
 		return copyErr
@@ -105,8 +116,15 @@ func copyScopedFile(root *os.Root, name, target string, limit int64) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if n != info.Size() {
+	if statErr != nil { return statErr }
+	if n != info.Size() || after.Size()!=opened.Size() || !after.ModTime().Equal(opened.ModTime()) {
 		return fmt.Errorf("scoped input size changed")
 	}
 	return nil
+}
+
+type scopedReader struct { ctx context.Context; reader io.Reader }
+func (r scopedReader) Read(p []byte)(int,error) {
+	if err:=r.ctx.Err();err!=nil { return 0,err }
+	return r.reader.Read(p)
 }

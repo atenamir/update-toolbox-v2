@@ -54,13 +54,14 @@ func newServeCmd() *cobra.Command {
 				return fmt.Errorf("API configuration must approve bundle_root and version_files")
 			}
 			configured := &loaded
-			handler, err := api.NewHandlerWithConfig(application.Service{}, token, configured)
+			handler, err := api.NewHandlerWithMutationToken(application.Service{}, token, os.Getenv("TOOLBOX_API_MUTATION_TOKEN"), configured)
 			if err != nil {
 				_ = listener.Close()
 				return err
 			}
 			server := &http.Server{
 				Handler:           handler,
+				BaseContext: func(net.Listener) context.Context { return cmd.Context() },
 				ReadHeaderTimeout: 5 * time.Second,
 				ReadTimeout:       15 * time.Second,
 				WriteTimeout:      45 * time.Second,
@@ -76,7 +77,9 @@ func newServeCmd() *cobra.Command {
 				}
 				return err
 			case <-cmd.Context().Done():
-				shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				shutdownTimeout := 10*time.Second
+				if loaded.StagingExecution { shutdownTimeout = 35*time.Minute }
+				shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 				defer cancel()
 				if err := server.Shutdown(shutdownCtx); err != nil {
 					return err

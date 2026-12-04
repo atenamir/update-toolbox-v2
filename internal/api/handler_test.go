@@ -126,3 +126,26 @@ func TestPreflightErrorDoesNotExposeHostPath(t *testing.T) {
 		t.Fatalf("unexpected preflight response: %d %s", res.Code, res.Body.String())
 	}
 }
+
+func TestStagingMutationTokenIsSeparate(t *testing.T) {
+	cfg:=runtimeconfig.Default()
+	cfg.StagingExecution=true
+	read:="read-token-with-sufficient-length"
+	write:="write-token-with-sufficient-length"
+	if _,err:=NewHandlerWithConfig(application.Service{},read,&cfg);err==nil { t.Fatal("missing mutation token accepted") }
+	if _,err:=NewHandlerWithMutationToken(application.Service{},read,read,&cfg);err==nil { t.Fatal("shared token accepted") }
+	handler,err:=NewHandlerWithMutationToken(application.Service{},read,write,&cfg)
+	if err!=nil { t.Fatal(err) }
+	for _,path:=range []string{"/v1/staging/update","/v1/operations/stop"} {
+		req:=httptest.NewRequest(http.MethodPost,path,strings.NewReader("{}"))
+		req.Header.Set("Authorization","Bearer "+read)
+		res:=httptest.NewRecorder()
+		handler.ServeHTTP(res,req)
+		if res.Code!=http.StatusUnauthorized { t.Fatalf("read token authorized mutation %s: %d",path,res.Code) }
+	}
+	req:=httptest.NewRequest(http.MethodPost,"/v1/operations/stop",nil)
+	req.Header.Set("Authorization","Bearer "+write)
+	res:=httptest.NewRecorder()
+	handler.ServeHTTP(res,req)
+	if res.Code!=http.StatusConflict { t.Fatalf("unexpected no-active-operation status %d",res.Code) }
+}

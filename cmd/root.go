@@ -1,6 +1,9 @@
 package cmd
 
-import "github.com/spf13/cobra"
+import (
+	"context"
+	"github.com/spf13/cobra"
+)
 
 // ===================== newRootCmd creates the root command=======================
 func newRootCmd() *cobra.Command {
@@ -29,5 +32,9 @@ from failed update operations.`,
 
 // ====================== Execute builds and runs the CLI =======================
 func Execute() error {
-	return newRootCmd().Execute()
+	return ExecuteContext(context.Background())
+}
+
+func ExecuteContext(ctx context.Context) error {
+	return newRootCmd().ExecuteContext(ctx)
 }

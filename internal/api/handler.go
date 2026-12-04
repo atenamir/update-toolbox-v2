@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
@@ -26,19 +27,44 @@ func NewHandler(service application.Service, token string) (http.Handler, error)
 // NewHandlerWithConfig additionally exposes a read-only command-plan endpoint.
 // Configuration is loaded by the operator at server startup, not by HTTP clients.
 func NewHandlerWithConfig(service application.Service, token string, cfg *runtimeconfig.Config) (http.Handler, error) {
+	return NewHandlerWithMutationToken(service, token, "", cfg)
+}
+
+// NewHandlerWithMutationToken keeps observation and mutation privileges separate.
+func NewHandlerWithMutationToken(service application.Service, token, mutationToken string, cfg *runtimeconfig.Config) (http.Handler, error) {
+	if cfg != nil && cfg.StagingExecution && (len(mutationToken) < 24 || mutationToken == token) {
+		return nil, errors.New("staging API requires a distinct mutation token of at least 24 characters")
+	}
 	if strings.TrimSpace(token) == "" {
 		return nil, fmt.Errorf("nonempty API bearer token is required")
 	}
 	mux := http.NewServeMux()
-	authenticate := func(w http.ResponseWriter, r *http.Request) bool {
+	authenticateToken := func(w http.ResponseWriter, r *http.Request, expected string) bool {
 		provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if provided == r.Header.Get("Authorization") || subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
+		if provided == r.Header.Get("Authorization") || subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return false
 		}
 		return true
 	}
+	authenticate := func(w http.ResponseWriter, r *http.Request) bool {
+		return authenticateToken(w, r, token)
+	}
+	// Bound expensive snapshot/verification requests before disk allocation.
+	// Keep health and operation status accessible while an update runs.
+	heavy := make(chan struct{}, 1)
+	admit := func(w http.ResponseWriter) bool {
+		select {
+		case heavy <- struct{}{}:
+			return true
+		default:
+			http.Error(w, "another artifact operation is active", http.StatusTooManyRequests)
+			return false
+		}
+	}
+	var activeMu sync.Mutex
+	var activeCancel context.CancelFunc
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
 		if !authenticate(w, r) {
 			return
@@ -54,6 +80,8 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 		if !authenticate(w, r) {
 			return
 		}
+		if !admit(w) { return }
+		defer func() { <-heavy }()
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		defer r.Body.Close()
 		decoder := json.NewDecoder(r.Body)
@@ -68,7 +96,7 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 			http.Error(w, "unexpected trailing JSON", http.StatusBadRequest)
 			return
 		}
-		request, cleanup, err := snapshotPreflightScope(cfg, request)
+		request, cleanup, err := snapshotPreflightScopeContext(r.Context(), cfg, request)
 		if err != nil {
 			http.Error(w, "request outside approved API inventory", http.StatusUnprocessableEntity)
 			return
@@ -93,9 +121,11 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 		}
 		if cfg.StagingExecution {
 			mux.HandleFunc("POST /v1/staging/update", func(w http.ResponseWriter, r *http.Request) {
-				if !authenticate(w, r) {
+				if !authenticateToken(w, r, mutationToken) {
 					return
 				}
+				if !admit(w) { return }
+				defer func() { <-heavy }()
 				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 				defer r.Body.Close()
 				var request struct {
@@ -112,7 +142,7 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 					http.Error(w, "invalid request", http.StatusBadRequest)
 					return
 				}
-				scoped, cleanup, err := snapshotPreflightScope(cfg, application.PreflightRequest{BundlePath: request.BundlePath})
+				scoped, cleanup, err := snapshotPreflightScopeContext(r.Context(), cfg, application.PreflightRequest{BundlePath: request.BundlePath})
 				if err != nil {
 					http.Error(w, "bundle outside approved inventory", http.StatusUnprocessableEntity)
 					return
@@ -125,7 +155,15 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 					return
 				}
 				ctx, cancel := context.WithTimeout(r.Context(), 25*time.Minute)
-				defer cancel()
+				activeMu.Lock()
+				activeCancel = cancel
+				activeMu.Unlock()
+				defer func() {
+					activeMu.Lock()
+					activeCancel = nil
+					activeMu.Unlock()
+					cancel()
+				}()
 				result, err := service.RunStagingUpdate(ctx, *cfg, scoped.BundlePath)
 				if err != nil {
 					http.Error(w, "staging update failed; inspect operation state", http.StatusConflict)
@@ -133,6 +171,18 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(result.Result)
+			})
+			mux.HandleFunc("POST /v1/operations/stop", func(w http.ResponseWriter, r *http.Request) {
+				if !authenticateToken(w, r, mutationToken) { return }
+				activeMu.Lock()
+				defer activeMu.Unlock()
+				if activeCancel == nil {
+					http.Error(w, "no active API update", http.StatusConflict)
+					return
+				}
+				activeCancel()
+				// Cancellation is a request, never proof that remote writers stopped.
+				w.WriteHeader(http.StatusAccepted)
 			})
 		}
 		mux.HandleFunc("GET /v1/operations/current", func(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +221,8 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 			if !authenticate(w, r) {
 				return
 			}
+			if !admit(w) { return }
+			defer func() { <-heavy }()
 			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 			defer r.Body.Close()
 			decoder := json.NewDecoder(r.Body)
@@ -185,7 +237,7 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 				http.Error(w, "unexpected trailing JSON", http.StatusBadRequest)
 				return
 			}
-			scoped, cleanup, err := snapshotPreflightScope(cfg, request.Preflight)
+			scoped, cleanup, err := snapshotPreflightScopeContext(r.Context(), cfg, request.Preflight)
 			if err != nil {
 				http.Error(w, "request outside approved API inventory", http.StatusUnprocessableEntity)
 				return
@@ -199,6 +251,11 @@ func NewHandlerWithConfig(service application.Service, token string, cfg *runtim
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
+			// Never return executable paths or configured arguments over HTTP.
+			for i := range result.Commands.Steps {
+				result.Commands.Steps[i].Executable = ""
+				result.Commands.Steps[i].Args = nil
+			}
 			_ = json.NewEncoder(w).Encode(result)
 		})
 	}
