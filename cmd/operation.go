@@ -159,21 +159,25 @@ func newOperationCmd() *cobra.Command {
 	var keep int
 	var age time.Duration
 	var apply bool
-	prune:= &cobra.Command{
-		Use:"prune-staging",
-		Short:"Plan cleanup of old successful archived staging workspaces (dry run by default)",
-		Args:cobra.NoArgs,
-		RunE:func(cmd *cobra.Command,args []string)error {
-			cfg,err:=runtimeconfig.Load(configPath)
-			if err!=nil { return err }
-			result,err:=application.PruneCompletedStaging(cmd.Context(),cfg,keep,age,apply)
-			if encodeErr:=json.NewEncoder(cmd.OutOrStdout()).Encode(result);encodeErr!=nil { return errors.Join(err,encodeErr) }
+	prune := &cobra.Command{
+		Use:   "prune-staging",
+		Short: "Plan cleanup of old successful archived staging workspaces (dry run by default)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
+				return err
+			}
+			result, err := application.PruneCompletedStaging(cmd.Context(), cfg, keep, age, apply)
+			if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(result); encodeErr != nil {
+				return errors.Join(err, encodeErr)
+			}
 			return err
 		},
 	}
-	prune.Flags().IntVar(&keep,"keep",3,"Minimum number of archived successful workspaces to retain")
-	prune.Flags().DurationVar(&age,"older-than",7*24*time.Hour,"Minimum age before a successful workspace is eligible")
-	prune.Flags().BoolVar(&apply,"apply",false,"Explicitly remove eligible workspaces; default is dry run")
+	prune.Flags().IntVar(&keep, "keep", 3, "Minimum number of archived successful workspaces to retain")
+	prune.Flags().DurationVar(&age, "older-than", 7*24*time.Hour, "Minimum age before a successful workspace is eligible")
+	prune.Flags().BoolVar(&apply, "apply", false, "Explicitly remove eligible workspaces; default is dry run")
 	root.AddCommand(prune)
 	return root
 }
