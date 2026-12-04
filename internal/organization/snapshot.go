@@ -1,12 +1,14 @@
 package organization
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 )
 
@@ -28,6 +30,7 @@ type Table struct {
 	Name       string     `json:"name"`
 	Columns    []Column   `json:"columns"`
 	PrimaryKey []string   `json:"primary_key"`
+	UniqueKey  []string   `json:"unique_key,omitempty"`
 	Rows       [][][]byte `json:"rows"`
 }
 
@@ -102,10 +105,79 @@ func schema(ctx context.Context, tx *sql.Tx, name string) (Table, error) {
 	if err := errors.Join(keys.Err(), keys.Close()); err != nil {
 		return t, err
 	}
-	if len(t.Columns) == 0 || len(t.PrimaryKey) == 0 {
-		return t, fmt.Errorf("table %s needs a primary key for deterministic restore", name)
+	if len(t.Columns) == 0 {
+		return t, fmt.Errorf("table %s has no visible columns", name)
+	}
+	if len(t.PrimaryKey) == 0 {
+		t.UniqueKey, err = findUniqueKey(ctx, tx, t)
+		if err != nil {
+			return t, err
+		}
 	}
 	return t, nil
+}
+
+// findUniqueKey accepts only a full, non-nullable unique index. Prefix
+// indexes and nullable columns cannot identify every row reliably.
+func findUniqueKey(ctx context.Context, tx *sql.Tx, t Table) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT INDEX_NAME,COLUMN_NAME,SUB_PART FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND NON_UNIQUE=0 ORDER BY INDEX_NAME,SEQ_IN_INDEX", t.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type index struct {
+		name string
+		columns []string
+		invalid bool
+	}
+	var indexes []index
+	nonNull := map[string]bool{}
+	for _, c := range t.Columns {
+		nonNull[c.Name] = c.Nullable == "NO"
+	}
+	for rows.Next() {
+		var name string
+		var column sql.NullString
+		var prefix sql.NullInt64
+		if err := rows.Scan(&name, &column, &prefix); err != nil {
+			return nil, err
+		}
+		if len(indexes) == 0 || indexes[len(indexes)-1].name != name {
+			indexes = append(indexes, index{name: name})
+		}
+		i := &indexes[len(indexes)-1]
+		if !column.Valid || prefix.Valid || !nonNull[column.String] {
+			i.invalid = true
+		}
+		i.columns = append(i.columns, column.String)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, i := range indexes {
+		if !i.invalid && len(i.columns) > 0 {
+			return i.columns, nil
+		}
+	}
+	return nil, nil
+}
+
+// V1 replaces the entire scoped row set. For keyless tables preserve the
+// complete multiset, including duplicates and the distinction NULL/empty.
+// Sorting raw values is independent of database collation and query order.
+func canonicalizeRows(t *Table) {
+	sort.Slice(t.Rows, func(i, j int) bool {
+		a, b := t.Rows[i], t.Rows[j]
+		for k := range a {
+			if (a[k] == nil) != (b[k] == nil) {
+				return a[k] == nil
+			}
+			if cmp := bytes.Compare(a[k], b[k]); cmp != 0 {
+				return cmp < 0
+			}
+		}
+		return false
+	})
 }
 
 func columns(t Table) string {
@@ -127,11 +199,18 @@ func capture(ctx context.Context, tx *sql.Tx, database string, id uint64, rules 
 		if err != nil {
 			return s, err
 		}
-		pk := make([]string, len(t.PrimaryKey))
-		for i, k := range t.PrimaryKey {
-			pk[i] = quote(k)
+		key := t.PrimaryKey
+		if len(key) == 0 {
+			key = t.UniqueKey
 		}
-		query := "SELECT " + columns(t) + " FROM " + quote(t.Name) + " WHERE " + r.Predicate + " ORDER BY " + strings.Join(pk, ",")
+		query := "SELECT " + columns(t) + " FROM " + quote(t.Name) + " WHERE " + r.Predicate
+		if len(key) > 0 {
+			order := make([]string, len(key))
+			for i, k := range key {
+				order[i] = quote(k)
+			}
+			query += " ORDER BY " + strings.Join(order, ",")
+		}
 		rows, err := tx.QueryContext(ctx, query, argsFor(r, id)...)
 		if err != nil {
 			return s, fmt.Errorf("read %s: %w", t.Name, err)
@@ -159,6 +238,9 @@ func capture(ctx context.Context, tx *sql.Tx, database string, id uint64, rules 
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return s, err
 		}
+		if len(t.PrimaryKey) == 0 && len(t.UniqueKey) == 0 {
+			canonicalizeRows(&t)
+		}
 		s.Tables = append(s.Tables, t)
 	}
 	return s, nil
@@ -178,7 +260,7 @@ func Backup(ctx context.Context, db *sql.DB, database string, id uint64, rules [
 }
 
 func sameSchema(a, b Table) bool {
-	return a.Name == b.Name && reflect.DeepEqual(a.Columns, b.Columns) && reflect.DeepEqual(a.PrimaryKey, b.PrimaryKey)
+	return a.Name == b.Name && reflect.DeepEqual(a.Columns, b.Columns) && reflect.DeepEqual(a.PrimaryKey, b.PrimaryKey) && reflect.DeepEqual(a.UniqueKey, b.UniqueKey)
 }
 
 func checkMutationSafety(ctx context.Context, tx *sql.Tx, table string) error {
@@ -215,6 +297,7 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 	if err != nil {
 		return err
 	}
+	changed := make(map[string]bool, len(mutable))
 	for i, r := range rules {
 		t := want.Tables[i]
 		if !sameSchema(t, before.Tables[i]) || t.Name != r.Table {
@@ -225,25 +308,37 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 				return errors.New("invalid backup row shape")
 			}
 		}
-		if !mutable[r.Table] {
-			if !reflect.DeepEqual(t.Rows, before.Tables[i].Rows) {
-				return fmt.Errorf("shared or unapproved data differs in %s", r.Table)
-			}
+		if len(t.PrimaryKey) == 0 && len(t.UniqueKey) == 0 {
+			// Validate the full shape above before comparing or sorting rows.
+			canonicalizeRows(&t)
+			want.Tables[i] = t
+		}
+		if reflect.DeepEqual(t.Rows, before.Tables[i].Rows) {
 			continue
+		}
+		if !mutable[r.Table] {
+			return fmt.Errorf("shared or unapproved data differs in %s", r.Table)
 		}
 		if r.Shared {
 			return errors.New("shared table restore forbidden")
 		}
+		// No identity is required for a whole-set replacement of an
+		// explicitly approved, directly scoped keyless table. Indirect
+		// keyless relations require actual product ownership verification.
+		if len(t.PrimaryKey) == 0 && len(t.UniqueKey) == 0 && r.Predicate != "organization_id = ?" {
+			return fmt.Errorf("keyless indirect table %s needs a verified ownership adapter", r.Table)
+		}
 		if err := checkMutationSafety(ctx, tx, r.Table); err != nil {
 			return err
 		}
+		changed[r.Table] = true
 	}
 	if err := saveSafety(before); err != nil {
 		return fmt.Errorf("pre-restore safety snapshot: %w", err)
 	}
 	for i := len(rules) - 1; i >= 0; i-- {
 		r := rules[i]
-		if !mutable[r.Table] {
+		if !changed[r.Table] {
 			continue
 		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM "+quote(r.Table)+" WHERE "+r.Predicate, argsFor(r, id)...)
@@ -256,7 +351,7 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 		}
 	}
 	for i, r := range rules {
-		if !mutable[r.Table] {
+		if !changed[r.Table] {
 			continue
 		}
 		t := want.Tables[i]

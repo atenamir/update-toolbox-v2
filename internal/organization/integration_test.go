@@ -75,4 +75,49 @@ func TestMariaDBTenantIsolationAndTransactionalRollback(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT payload FROM section WHERE id=20").Scan(&other); err != nil || other != "other" {
 		t.Fatal("foreign tenant changed on failure", err)
 	}
+	// V1 restores whole tenant row sets, including duplicate keyless rows.
+	sqlRun("CREATE TABLE user_organization (organization_id BIGINT UNSIGNED NOT NULL, payload VARBINARY(100)) ENGINE=InnoDB")
+	sqlRun("INSERT INTO user_organization VALUES (1,NULL),(1,X''),(1,X'000A'),(1,X'000A'),(2,'other')")
+	keyless, writeKeyless, err := Select([]string{"user_organization"}, []string{"user_organization"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keylessSnapshot, err := Backup(ctx, db, "toolbox_lab", 1, keyless)
+	if err != nil || len(keylessSnapshot.Tables[0].Rows) != 4 {
+		t.Fatalf("keyless backup: %v", err)
+	}
+	sqlRun("DELETE FROM user_organization WHERE organization_id=1")
+	sqlRun("INSERT INTO user_organization VALUES (1,'changed')")
+	if err := Restore(ctx, db, "toolbox_lab", 1, keyless, writeKeyless, keylessSnapshot, save); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_organization WHERE organization_id=1 AND payload=X'000A'").Scan(&n); err != nil || n != 2 {
+		t.Fatalf("duplicate rows not preserved: %d %v", n, err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT payload FROM user_organization WHERE organization_id=2").Scan(&other); err != nil || other != "other" {
+		t.Fatal("foreign tenant changed during keyless restore", err)
+	}
+	sqlRun("CREATE TABLE asset_categorization_services (organization_id BIGINT UNSIGNED NOT NULL, code VARBINARY(20) NOT NULL, UNIQUE KEY tenant_code (organization_id,code)) ENGINE=InnoDB")
+	sqlRun("INSERT INTO asset_categorization_services VALUES (1,'A'),(2,'B')")
+	unique, writeUnique, err := Select([]string{"asset_categorization_services"}, []string{"asset_categorization_services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uniqueSnapshot, err := Backup(ctx, db, "toolbox_lab", 1, unique)
+	if err != nil || len(uniqueSnapshot.Tables[0].UniqueKey) != 2 {
+		t.Fatalf("unique key not recognized: %v", err)
+	}
+	sqlRun("UPDATE asset_categorization_services SET code='changed' WHERE organization_id=1")
+	if err := Restore(ctx, db, "toolbox_lab", 1, unique, writeUnique, uniqueSnapshot, save); err != nil {
+		t.Fatal(err)
+	}
+	// A forged keyless row outside the requested tenant must cause rollback.
+	keylessSnapshot.Tables[0].Rows[0][0] = []byte("2")
+	if err := Restore(ctx, db, "toolbox_lab", 1, keyless, writeKeyless, keylessSnapshot, save); err == nil {
+		t.Fatal("foreign keyless row was accepted")
+	}
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_organization WHERE organization_id=2").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("foreign tenant changed after failed keyless restore: %d %v", n, err)
+	}
 }
