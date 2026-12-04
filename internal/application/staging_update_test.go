@@ -158,6 +158,23 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 				if err := ReconcileStagingOperation(cfg, "wrong-operation"); err == nil {
 					t.Fatal("wrong reconciliation ID accepted")
 				}
+				receipt := filepath.Join(result.Workspace, "recovery-status.txt")
+				original := receipt + ".original"
+				if err := os.Rename(receipt, original); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(original, receipt); err != nil {
+					t.Fatal(err)
+				}
+				if err := ReconcileStagingOperation(cfg, result.OperationID); err == nil {
+					t.Fatal("symlinked recovery receipt accepted")
+				}
+				if err := os.Remove(receipt); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(original, receipt); err != nil {
+					t.Fatal(err)
+				}
 				if err := ReconcileStagingOperation(cfg, result.OperationID); err != nil {
 					t.Fatal(err)
 				}

@@ -169,12 +169,7 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 				}
 				defer cleanup()
 				result, err := service.RunStagingUpdate(ctx, *cfg, scoped.BundlePath)
-				if err != nil {
-					http.Error(w, "staging update failed; inspect operation state", http.StatusConflict)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(result.Result)
+				writeStagingUpdateResponse(w, result, err)
 			})
 			mux.HandleFunc("POST /v1/operations/stop", func(w http.ResponseWriter, r *http.Request) {
 				if !authenticateToken(w, r, mutationToken) {
@@ -268,4 +263,22 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 		})
 	}
 	return mux, nil
+}
+
+// writeStagingUpdateResponse preserves the operation ID on failure without
+// exposing internal command output or private workspace paths.
+func writeStagingUpdateResponse(w http.ResponseWriter, result application.StagingUpdateResult, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(struct {
+			Error       string `json:"error"`
+			OperationID string `json:"operation_id,omitempty"`
+		}{
+			Error:       "staging update failed; inspect operation state",
+			OperationID: result.OperationID,
+		})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(result.Result)
 }

@@ -314,15 +314,16 @@ func ReconcileStagingOperation(cfg runtimeconfig.Config, id string) (resultErr e
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(filepath.Join(workspace, "recovery-status.txt"))
+	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return err
 	}
-	data, readErr := io.ReadAll(io.LimitReader(f, 256))
-	if err := errors.Join(readErr, f.Close()); err != nil {
+	defer root.Close()
+	receipt, err := readRecoveryMarker(root, "recovery-status.txt")
+	if err != nil {
 		return err
 	}
-	if string(data) != "compensation completed; manual reconciliation required\n" {
+	if receipt != "compensation completed; manual reconciliation required\n" {
 		return errors.New("successful compensation receipt required")
 	}
 	return journal.ArchiveReconciled(lock, id)

@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
+	"github.com/atenamir/update-toolbox-v2/internal/engine"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
@@ -157,5 +160,29 @@ func TestStagingMutationTokenIsSeparate(t *testing.T) {
 	handler.ServeHTTP(res, req)
 	if res.Code != http.StatusConflict {
 		t.Fatalf("unexpected no-active-operation status %d", res.Code)
+	}
+}
+
+func TestStagingFailureResponsePreservesOperationIDWithoutLeakingDetails(t *testing.T) {
+	for _, id := range []string{"operation123", ""} {
+		result := application.StagingUpdateResult{
+			Result:    engine.Result{OperationID: id},
+			Workspace: "/private/customer-workspace",
+		}
+		res := httptest.NewRecorder()
+		writeStagingUpdateResponse(res, result, errors.New("private command output"))
+		if res.Code != http.StatusConflict || res.Header().Get("Content-Type") != "application/json" {
+			t.Fatalf("unexpected response: %d %v", res.Code, res.Header())
+		}
+		var body map[string]string
+		if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["operation_id"] != id || body["error"] == "" {
+			t.Fatalf("unexpected response body: %v", body)
+		}
+		if strings.Contains(res.Body.String(), "private") {
+			t.Fatal("failure response exposed private details")
+		}
 	}
 }
