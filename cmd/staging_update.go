@@ -27,7 +27,7 @@ func newStagingUpdateCmd() *cobra.Command {
 			}
 			service := application.Service{}
 			if showProgress {
-				service.Log=func(line string){_,_=fmt.Fprintln(cmd.ErrOrStderr(),line)}
+				service.Log = func(line string) { _, _ = fmt.Fprintln(cmd.ErrOrStderr(), line) }
 			}
 			result, err := service.RunStagingUpdate(cmd.Context(), cfg, args[0])
 			if result.OperationID != "" {

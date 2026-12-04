@@ -94,14 +94,14 @@ func Run(ctx context.Context, plan Plan, onStep func(index int, phase string) er
 		command.WaitDelay = 2 * time.Second
 		// Avoid accidentally executing with inherited shell code; all args
 		// are explicit and sourced from a trusted local configuration.
-		var stdout,stderr limitedOutput
+		var stdout, stderr limitedOutput
 		command.Stderr = &stderr
 		command.Stdout = &stdout
-		started:=time.Now()
+		started := time.Now()
 		err := command.Run()
 		contextErr := stepCtx.Err()
 		cancel()
-		reportCommand(ctx,step.Name,command.ProcessState,err,contextErr,stdout,stderr,time.Since(started))
+		reportCommand(ctx, step.Name, command.ProcessState, err, contextErr, stdout, stderr, time.Since(started))
 		if err != nil || contextErr != nil {
 			if errors.Is(contextErr, context.DeadlineExceeded) {
 				return fmt.Errorf("command %q timed out: %w", step.Name, errors.Join(err, contextErr, ErrExternalExecutionUncertain))
@@ -120,10 +120,13 @@ func Run(ctx context.Context, plan Plan, onStep func(index int, phase string) er
 	return nil
 }
 
-type limitedOutput struct{ data []byte; total int64 }
+type limitedOutput struct {
+	data  []byte
+	total int64
+}
 
 func (l *limitedOutput) Write(p []byte) (int, error) {
-	l.total+=int64(len(p))
+	l.total += int64(len(p))
 	const limit = 1024
 	room := limit - len(l.data)
 	if room > len(p) {

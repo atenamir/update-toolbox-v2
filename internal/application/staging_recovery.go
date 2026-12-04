@@ -189,11 +189,13 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	if err != nil {
 		return err
 	}
-	log,err:=openUpdateLog(cfg,nil)
-	if err!=nil{return err}
-	log.id=id
-	log.event("WARN","Offline recovery requested")
-	r := stagingRunner{log:log,workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
+	log, err := openUpdateLog(cfg, nil)
+	if err != nil {
+		return err
+	}
+	log.id = id
+	log.event("WARN", "Offline recovery requested")
+	r := stagingRunner{log: log, workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
 		sources: p.Sources, commands: p.Commands, operationID: id}
 	if (p.NativeBackupDir != "") != cfg.StagingNativeServiceBackup {
 		return errors.New("native backup mode changed since operation")
