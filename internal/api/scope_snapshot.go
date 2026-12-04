@@ -50,7 +50,14 @@ func snapshotPreflightScopeContext(ctx context.Context, cfg *runtimeconfig.Confi
 	if err := copyScopedFileContext(ctx, root, relative, r.BundlePath, 64<<30); err != nil {
 		return r, noop, err
 	}
-	if cfg.BundlePublicKey != "" {
+	sealed, err := patch.IsSealedBundleSnapshot(r.BundlePath)
+	if err != nil {
+		return r, noop, err
+	}
+	if sealed && cfg.BundlePublicKey == "" {
+		return r, noop, fmt.Errorf("trusted public key required for sealed upload")
+	}
+	if cfg.BundlePublicKey != "" && !sealed {
 		if err := copyScopedFileContext(ctx, root, relative+".sig", r.BundlePath+".sig", patch.SignatureSize); err != nil {
 			return r, noop, fmt.Errorf("required signature unavailable: %w", err)
 		}

@@ -117,3 +117,21 @@ func newBundleSignatureVerifyCmd() *cobra.Command {
 	_ = cmd.MarkFlagRequired("public-key")
 	return cmd
 }
+
+func newBundleSealCmd() *cobra.Command {
+	var key string
+	cmd:=&cobra.Command{
+		Use:"bundle-seal <bundle.tar.gz> <upload.utbx>",
+		Short:"Create a single signed V2 file for platform upload",
+		Args:cobra.ExactArgs(2),
+		RunE:func(cmd *cobra.Command,args []string)error{
+			seed,err:=patch.ReadSigningSeed(key)
+			if err!=nil{return err}
+			defer clear(seed)
+			return patch.SealBundleContext(cmd.Context(),args[0],args[1],seed)
+		},
+	}
+	cmd.Flags().StringVar(&key,"key","","Private signing seed file (release builder only)")
+	_ = cmd.MarkFlagRequired("key")
+	return cmd
+}

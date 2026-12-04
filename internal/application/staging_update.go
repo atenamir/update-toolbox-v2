@@ -58,7 +58,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return zero, err
 	}
-	digest, err := authenticateBundleSnapshot(ctx, cfg, bundlePath, snapshot)
+	snapshot, digest, err := authenticateCapturedBundle(ctx, cfg, bundlePath, snapshot)
 	if err != nil {
 		return zero, err
 	}

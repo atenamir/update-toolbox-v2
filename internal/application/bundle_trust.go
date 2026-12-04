@@ -3,6 +3,8 @@ package application
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -40,7 +42,7 @@ func (s Service) PreflightWithConfig(ctx context.Context, cfg runtimeconfig.Conf
 		return zero, err
 	}
 	defer cleanup()
-	digest, err := authenticateBundleSnapshot(ctx, cfg, request.BundlePath, snapshot)
+	snapshot, digest, err := authenticateCapturedBundle(ctx, cfg, request.BundlePath, snapshot)
 	if err != nil {
 		return zero, err
 	}
@@ -64,4 +66,20 @@ func authenticateBundleSnapshot(ctx context.Context, cfg runtimeconfig.Config, o
 		return "", err
 	}
 	return digest, nil
+}
+
+// authenticateCapturedBundle keeps raw detached signatures compatible while
+// accepting the one-file signed transport used by the platform upload UI.
+func authenticateCapturedBundle(ctx context.Context,cfg runtimeconfig.Config,original,snapshot string)(string,string,error){
+	sealed,err:=patch.IsSealedBundleSnapshot(snapshot)
+	if err!=nil{return "","",err}
+	if !sealed{
+		digest,err:=authenticateBundleSnapshot(ctx,cfg,original,snapshot)
+		return snapshot,digest,err
+	}
+	raw:=filepath.Join(filepath.Dir(snapshot),"authenticated-bundle.tar.gz")
+	digest,err:=patch.UnsealBundleSnapshotContext(ctx,snapshot,raw,cfg.BundlePublicKey)
+	if err!=nil{return "","",err}
+	if err:=os.Remove(snapshot);err!=nil{return "","",err}
+	return raw,digest,nil
 }

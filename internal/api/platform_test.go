@@ -143,15 +143,8 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	if err := patch.BuildMultiComponentPackageForTarget(releases, map[string]string{"baadbaan": repo}, bundle, &cfg.Target); err != nil {
 		t.Fatal(err)
 	}
-	_, digest, err := patch.ReadVerifiedBundleIdentity(bundle)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig, err := patch.BundleSignature(digest, priv.Seed())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bundle+".sig", sig, 0600); err != nil {
+	sealed := filepath.Join(root,"release.utbx")
+	if err:=patch.SealBundleContext(context.Background(),bundle,sealed,priv.Seed());err!=nil{
 		t.Fatal(err)
 	}
 	versionFile := filepath.Join(root, "version.txt")
@@ -188,7 +181,7 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	}
 	status := func() view {
 		t.Helper()
-		res := request("GET", "/state?version=release.tar.gz", read)
+		res := request("GET", "/state?version=release.utbx", read)
 		var v view
 		if err := json.Unmarshal(res.Body.Bytes(), &v); err != nil || res.Code != 200 {
 			t.Fatalf("bad platform state %d %s", res.Code, res.Body.String())
@@ -197,7 +190,7 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	}
 	start := func() {
 		t.Helper()
-		if res := request("POST", "/patch?version=release.tar.gz", write); res.Code != 200 {
+		if res := request("POST", "/patch?version=release.utbx", write); res.Code != 200 {
 			t.Fatalf("update not accepted: %d %s", res.Code, res.Body.String())
 		}
 	}
