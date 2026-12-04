@@ -65,9 +65,7 @@ func CreateDurable(ctx context.Context, r Request, parent, operationID, sourceVe
 	if err != nil {
 		return "", err
 	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return "", errors.New("durable backup directory must be private")
-	}
+	if err:=requirePrivateSnapshot(info);err!=nil { return "",err }
 	if !allowedService(r.Service) {
 		return "", errors.New("invalid backup component")
 	}

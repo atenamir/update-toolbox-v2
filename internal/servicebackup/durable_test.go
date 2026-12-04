@@ -69,6 +69,9 @@ func TestDurableOperationSnapshotAndCompletion(t *testing.T) {
 			t.Fatalf("storage metadata not restored for %s: %v %v", name, info, err)
 		}
 	}
+	if err:=os.Chmod(dir,0755);err!=nil { t.Fatal(err) }
+	if _,err:=Verify(dir);err==nil { t.Fatal("public durable snapshot accepted") }
+	if err:=os.Chmod(dir,0700);err!=nil { t.Fatal(err) }
 	if err := os.Remove(filepath.Join(dir, "complete.sha256")); err != nil {
 		t.Fatal(err)
 	}

@@ -119,7 +119,7 @@ func copyHashed(ctx context.Context, from *os.Root, to *os.Root, source, target 
 	if statErr != nil {
 		return zero, statErr
 	}
-	if n != 0 || extraErr != io.EOF || after.Size() != st.Size() || !after.ModTime().Equal(st.ModTime()) || after.Mode() != st.Mode() {
+	if n != 0 || extraErr != io.EOF || after.Size() != st.Size() || !after.ModTime().Equal(st.ModTime()) || after.Mode() != st.Mode() || !sameStorageOwner(st,after) {
 		return zero, fmt.Errorf("source changed while copying %q", source)
 	}
 	if syncErr != nil {
@@ -228,6 +228,7 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		}
 		if rel == "." {
 			if identity != nil {
+				if st.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky)!=0 { return errors.New("special storage root permissions unsupported") }
 				directories = append(directories, storageDirectory{Path: "storage/app", Metadata: *captureMetadata(st)})
 			}
 			return nil
@@ -248,6 +249,7 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		if info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("symlink not supported: %q", rel)
 		}
+		if identity != nil && info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky)!=0 { return fmt.Errorf("special storage permissions unsupported: %q",rel) }
 		if info.IsDir() {
 			if identity != nil {
 				if len(directories) >= maxFiles {
@@ -371,6 +373,7 @@ func Verify(dir string) (Manifest, error) {
 		return zero, errors.New("service manifest contains trailing data")
 	}
 	if manifest.FormatVersion == 2 {
+		if err:=requirePrivateSnapshot(st);err!=nil { return zero,err }
 		if err := validateSnapshotIdentity(manifest.Identity); err != nil {
 			return zero, err
 		}
@@ -404,6 +407,7 @@ func Verify(dir string) (Manifest, error) {
 		if entry.Path != "database.sql" && !strings.HasPrefix(entry.Path, "storage/app/") {
 			return zero, fmt.Errorf("unexpected service backup path %q", entry.Path)
 		}
+		if entry.Path!="database.sql" && excluded(manifest.Service,strings.TrimPrefix(entry.Path,"storage/app/")) { return zero,errors.New("excluded storage entry in snapshot") }
 		if expected[entry.Path] || entry.Size < 0 || entry.Size > maxBytes-total {
 			return zero, errors.New("duplicate path or invalid backup size")
 		}
