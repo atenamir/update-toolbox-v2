@@ -39,7 +39,7 @@ func NativeDump(ctx context.Context, r NativeRequest) (Result, error) {
 
 	args := []string{
 		"--protocol=socket",
-		"--single-transaction", "--quick",
+		"--single-transaction", "--quick", "--routines", "--events", "--triggers", "--add-drop-table",
 		"--user=" + r.Username,
 		"--", r.Database,
 	}

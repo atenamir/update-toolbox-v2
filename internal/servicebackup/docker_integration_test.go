@@ -80,6 +80,11 @@ func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
 	if err := RestoreDatabaseFromOperation(ctx, cfg, "baadbaan", "wrong-operation", "1.0.0"); err == nil {
 		t.Fatal("wrong operation restored")
 	}
+	sql("CREATE TABLE unexpected_migration(id INT);")
+	if err := RestoreDatabaseFromOperation(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0"); err == nil || !strings.Contains(err.Error(),"unexpected database objects") { t.Fatalf("unexpected object accepted: %v",err) }
+	if sql("SELECT COUNT(*) FROM records;") != "1" { t.Fatal("SQL ran despite rejected inventory") }
+	// Only the fixture operator removes the known disposable migration object.
+	sql("DROP TABLE unexpected_migration;")
 	if err := RestoreDatabaseFromOperation(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0"); err != nil {
 		t.Fatal(err)
 	}

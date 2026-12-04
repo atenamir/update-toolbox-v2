@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -70,8 +71,9 @@ func (r Request) validate() error {
 	if r.Host == "" || strings.ContainsAny(r.Host, " \t\r\n\x00") || strings.HasPrefix(r.Host, "-") {
 		return errors.New("invalid database host")
 	}
-	if !regexp.MustCompile(`^[0-9]{1,5}$`).MatchString(r.Port) {
-		return errors.New("database port must be numeric")
+	port, err := strconv.Atoi(r.Port)
+	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != r.Port {
+		return errors.New("database port must be a canonical number from 1 to 65535")
 	}
 	if !databasePattern.MatchString(r.Database) {
 		return errors.New("invalid database name")
@@ -101,7 +103,7 @@ func Dump(ctx context.Context, r Request) (Result, error) {
 		return zero, err
 	}
 	args := []string{
-		"compose", "-f", r.ComposeFile, "run", "--rm", "-T", "-e", "MYSQL_PWD",
+		"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD",
 		r.DatabaseService, "mariadb-dump",
 		"--single-transaction", "--quick", "--routines", "--events", "--triggers", "--add-drop-table",
 		"--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port,

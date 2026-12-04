@@ -69,12 +69,23 @@ func createHostSnapshot(ctx context.Context, cfg runtimeconfig.Config, component
 	if err != nil {
 		return "", err
 	}
+	var inventory *dbbackup.Inventory
+	if operationID != "" {
+		before, err := dbbackup.CaptureInventory(ctx, request)
+		if err != nil { return "", err }
+		inventory = &before
+	}
 	dump, err := dbbackup.Dump(ctx, request)
 	if err != nil {
 		return "", fmt.Errorf("Docker database backup for %q: %w", component, err)
 	}
 	defer os.RemoveAll(dump.Directory)
-	r := Request{Service: component, StorageApp: service.StorageApp, DatabaseDump: dump}
+	if inventory != nil {
+		after, err := dbbackup.CaptureInventory(ctx, request)
+		if err != nil { return "", err }
+		if err := inventory.CheckEqual(after); err != nil { return "", fmt.Errorf("schema inventory changed during backup: %w",err) }
+	}
+	r := Request{Service: component, StorageApp: service.StorageApp, DatabaseDump: dump, DatabaseInventory: inventory}
 	if operationID != "" {
 		return CreateDurable(ctx, r, cfg.DurableBackupDir, operationID, sourceVersion)
 	}
@@ -97,9 +108,16 @@ func RestoreDatabaseFromOperation(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return err
 	}
+	if manifest.DatabaseInventory == nil { return errors.New("operation snapshot lacks database object inventory; offline reconciliation required") }
+	before, err := dbbackup.CaptureInventory(ctx, request)
+	if err != nil { return err }
+	if err := manifest.DatabaseInventory.CheckNoUnexpectedObjects(before); err != nil { return err }
 	for _, entry := range manifest.Files {
 		if entry.Path == "database.sql" {
-			return dbbackup.ImportApprovedSQL(ctx, request, dbbackup.Result{Directory: dir, SQLPath: filepath.Join(dir, entry.Path), SHA256: entry.SHA256, Size: entry.Size, Database: request.Database})
+			if err := dbbackup.ImportApprovedSQL(ctx, request, dbbackup.Result{Directory: dir, SQLPath: filepath.Join(dir, entry.Path), SHA256: entry.SHA256, Size: entry.Size, Database: request.Database}); err != nil { return err }
+			after, err := dbbackup.CaptureInventory(ctx, request)
+			if err != nil { return err }
+			return manifest.DatabaseInventory.CheckEqual(after)
 		}
 	}
 	return errors.New("database snapshot missing")

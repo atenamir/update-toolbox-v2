@@ -26,9 +26,8 @@ func TestNativeDumpWorksWithoutDocker(t *testing.T) {
 	nativeFakeClient(t, `[ "$1" = "--protocol=socket" ] || exit 21
 [ "$2" = "--single-transaction" ] || exit 22
 [ "$3" = "--quick" ] || exit 23
-[ "$4" = "--user=root" ] || exit 24
-[ "$5" = "--" ] || exit 25
-[ "$6" = "toolbox_lab" ] || exit 26
+[ "$4" = "--routines" ] && [ "$5" = "--events" ] && [ "$6" = "--triggers" ] && [ "$7" = "--add-drop-table" ] || exit 24
+[ "$8" = "--user=root" ] && [ "$9" = "--" ] && [ "${10}" = "toolbox_lab" ] || exit 25
 [ -z "${MYSQL_PWD:-}" ] || exit 27
 printf '%s\n' '-- native sql dump' 'CREATE TABLE restored(id INT);'`)
 	t.Setenv("MYSQL_PWD", "secret-from-parent-env")
