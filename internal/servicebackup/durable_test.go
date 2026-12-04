@@ -31,6 +31,12 @@ func TestDurableOperationSnapshotAndCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	empty:=filepath.Join(r.StorageApp,"empty-dir")
+	if err:=os.Mkdir(empty,0750);err!=nil { t.Fatal(err) }
+	if err:=os.Chmod(empty,0750);err!=nil { t.Fatal(err) }
+	executable:=filepath.Join(r.StorageApp,"script.sh")
+	if err:=os.WriteFile(executable,[]byte("fixture"),0750);err!=nil { t.Fatal(err) }
+	if err:=os.Chmod(executable,0750);err!=nil { t.Fatal(err) }
 	dir, err := CreateDurable(context.Background(), r, parent, "operation-123", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +49,13 @@ func TestDurableOperationSnapshotAndCompletion(t *testing.T) {
 	}
 	if _, err := CreateDurable(context.Background(), r, parent, "operation-123", "1.0.0"); err == nil {
 		t.Fatal("existing snapshot overwritten")
+	}
+	restored,err:=RestoreStorageToCopy(context.Background(),dir)
+	if err!=nil { t.Fatal(err) }
+	defer os.RemoveAll(filepath.Dir(filepath.Dir(restored)))
+	for _,name:=range []string{"empty-dir","script.sh"} {
+		info,err:=os.Stat(filepath.Join(restored,name))
+		if err!=nil || info.Mode().Perm()!=0750 { t.Fatalf("storage metadata not restored for %s: %v %v",name,info,err) }
 	}
 	if err := os.Remove(filepath.Join(dir, "complete.sha256")); err != nil {
 		t.Fatal(err)
