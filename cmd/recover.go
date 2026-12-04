@@ -8,15 +8,20 @@ import (
 )
 
 func newRecoverCmd() *cobra.Command {
-	return &cobra.Command{
+	var configPath string
+	command := &cobra.Command{
 		Use:   "recover <updated-install-dir> <backup-dir>",
 		Short: "Recover a lab installation from backup",
 		Args:  cobra.ExactArgs(2),
 
 		RunE: func(cmd *cobra.Command, args []string) error {
-			recoveredDir, err := patch.RecoverPatchToCopy(
+			extra, err := labProtectedPaths(configPath)
+			if err != nil {
+				return err
+			}
+			recoveredDir, err := patch.RecoverPatchToCopyWithPolicy(
 				args[0],
-				args[1],
+				args[1], extra,
 			)
 			if err != nil {
 				return err
@@ -30,4 +35,6 @@ func newRecoverCmd() *cobra.Command {
 			return err
 		},
 	}
+	command.Flags().StringVar(&configPath, "config", "", "Trusted runtime configuration; defaults to TOOLBOX_CONFIG")
+	return command
 }

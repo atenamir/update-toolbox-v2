@@ -77,6 +77,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		service: s, request: request, digest: preflight.ArtifactSHA256,
 		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},
 		workspace: dir, protectedPaths: cfg.ProtectedPaths,
+		archives: map[string]componentArchiveIdentity{},
 	}
 	plan := orchestrator.ExecutionPlan{FromVersion: manifest.FromVersion, ToVersion: manifest.ToVersion}
 	add := func(component string, action orchestrator.Action, name string) {
@@ -87,6 +88,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		component := part.Name
 		runner.targets[component] = part.ToVersion
 		runner.sources[component] = part.FromVersion
+		runner.archives[component] = componentArchiveIdentity{path: filepath.Join(artifactDir, filepath.FromSlash(part.Archive)), digest: part.SHA256}
 		componentDir := filepath.Join(dir, component)
 		if err := os.Mkdir(componentDir, 0700); err != nil {
 			return zero, err
@@ -156,6 +158,11 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	return StagingUpdateResult{Result: result, Workspace: dir}, err
 }
 
+type componentArchiveIdentity struct {
+	path string
+	digest string
+}
+
 type stagingRunner struct {
 	service               Service
 	request               PreflightRequest
@@ -168,7 +175,8 @@ type stagingRunner struct {
 	backedUp              []string
 	mutationStarted       bool
 	trafficReleaseStarted bool
-	protectedPaths        map[string][]string
+	protectedPaths map[string][]string
+	archives map[string]componentArchiveIdentity
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
@@ -216,6 +224,16 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 	}
 	if (step.Action == orchestrator.ActionApply && step.Command != component+".maintenance-exit") || step.Action == orchestrator.ActionDockerDown {
 		r.mutationStarted = true
+	}
+	if step.Command == component+".files-apply" {
+		identity, ok := r.archives[component]
+		if !ok {
+			return errors.New("missing extracted component identity")
+		}
+		digest, err := patch.HashBundleSnapshot(ctx, identity.path)
+		if err != nil || digest != identity.digest {
+			return fmt.Errorf("extracted component archive changed: %q", component)
+		}
 	}
 	if err := r.run(ctx, step.Command); err != nil {
 		return err

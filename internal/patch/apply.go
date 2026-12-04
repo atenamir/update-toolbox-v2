@@ -17,7 +17,10 @@ import (
 func ApplyPatchToCopy(
 	archivePath, installDir string,
 ) (updatedPath, backupPath string, err error) {
+	return ApplyPatchToCopyWithPolicy(archivePath, installDir, nil)
+}
 
+func ApplyPatchToCopyWithPolicy(archivePath, installDir string, extra []string) (updatedPath, backupPath string, err error) {
 	if strings.TrimSpace(archivePath) == "" {
 		return "", "", fmt.Errorf("patch path is required")
 	}
@@ -55,6 +58,10 @@ func ApplyPatchToCopy(
 	manifest, err := ReadVerifiedPatchManifest(snapshotPath)
 	if err != nil {
 		return "", "", fmt.Errorf("verify patch: %w", err)
+	}
+
+	if err := ValidateProtectedManifest(manifest, extra); err != nil {
+		return "", "", err
 	}
 
 	//============== Disallow symlinks in this lab installation ========================

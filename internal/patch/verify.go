@@ -21,8 +21,15 @@ const (
 
 // =============== VerifyPatchArchive verifies a patch without returning its manifest ==============
 func VerifyPatchArchive(archivePath string) error {
-	_, err := ReadVerifiedPatchManifest(archivePath)
-	return err
+	return VerifyPatchArchiveWithPolicy(archivePath, nil)
+}
+
+func VerifyPatchArchiveWithPolicy(archivePath string, extra []string) error {
+	manifest, err := ReadVerifiedPatchManifest(archivePath)
+	if err != nil {
+		return err
+	}
+	return ValidateProtectedManifest(manifest, extra)
 }
 
 // =============== ReadVerifiedPatchManifest checks the archive and returns ====================

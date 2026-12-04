@@ -8,12 +8,17 @@ import (
 )
 
 func newApplyCmd() *cobra.Command {
-	return &cobra.Command{
+	var configPath string
+	command := &cobra.Command{
 		Use:   "apply <patch.tar.gz> <lab-install-dir>",
 		Short: "Apply a patch to a temporary copy of a lab installation",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			updatedDir, backupDir, err := patch.ApplyPatchToCopy(args[0], args[1])
+			extra, err := labProtectedPaths(configPath)
+			if err != nil {
+				return err
+			}
+			updatedDir, backupDir, err := patch.ApplyPatchToCopyWithPolicy(args[0], args[1], extra)
 			if err != nil {
 				if backupDir != "" {
 					return fmt.Errorf("apply failed (backup: %s): %w", backupDir, err)
@@ -26,4 +31,6 @@ func newApplyCmd() *cobra.Command {
 			return err
 		},
 	}
+	command.Flags().StringVar(&configPath, "config", "", "Trusted runtime configuration; defaults to TOOLBOX_CONFIG")
+	return command
 }

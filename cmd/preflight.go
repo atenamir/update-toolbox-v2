@@ -12,17 +12,25 @@ import (
 func newPreflightCmd() *cobra.Command {
 	var scheme string
 	var allowSame bool
+	var configPath string
 
 	command := &cobra.Command{
 		Use:   "preflight <patch.tar.gz> <installed-version-file>",
 		Short: "Check that a patch matches the installed version",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			extra, err := labProtectedPaths(configPath)
+			if err != nil {
+				return err
+			}
 			manifest, err := patch.ReadVerifiedPatchManifest(args[0])
 			if err != nil {
 				return err
 			}
 
+			if err := patch.ValidateProtectedManifest(manifest, extra); err != nil {
+				return err
+			}
 			transition, err := patch.CheckInstalledVersionWithPolicy(
 				manifest,
 				args[1],
@@ -60,5 +68,6 @@ func newPreflightCmd() *cobra.Command {
 		"accept an explicitly requested same-version transition",
 	)
 
+	command.Flags().StringVar(&configPath, "config", "", "Trusted runtime configuration; defaults to TOOLBOX_CONFIG")
 	return command
 }

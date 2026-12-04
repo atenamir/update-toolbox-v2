@@ -54,18 +54,25 @@ func newBundleCreateCmd() *cobra.Command {
 }
 
 func newBundleVerifyCmd() *cobra.Command {
-	return &cobra.Command{
+	var configPath string
+	command := &cobra.Command{
 		Use:   "bundle-verify <bundle.tar.gz>",
 		Short: "Verify the archive structure and hashes of a multi-component bundle",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := patch.VerifyMultiComponentPackage(args[0]); err != nil {
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
 				return err
 			}
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), "Bundle structural and SHA256 verification passed")
+			if err := patch.VerifyMultiComponentPackageWithPolicy(args[0], cfg.ProtectedPaths); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Bundle structural and SHA256 verification passed")
 			return err
 		},
 	}
+	command.Flags().StringVar(&configPath, "config", "", "Trusted runtime configuration; defaults to TOOLBOX_CONFIG")
+	return command
 }
 
 // newBundleTargetCheckCmd checks bundle OS compatibility on the local server.

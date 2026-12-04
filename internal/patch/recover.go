@@ -15,6 +15,10 @@ import (
 func RecoverPatchToCopy(
 	installDir, backupDir string,
 ) (string, error) {
+	return RecoverPatchToCopyWithPolicy(installDir, backupDir, nil)
+}
+
+func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) (string, error) {
 	if strings.TrimSpace(installDir) == "" ||
 		strings.TrimSpace(backupDir) == "" {
 		return "", fmt.Errorf("installation and backup paths are required")
@@ -30,6 +34,10 @@ func RecoverPatchToCopy(
 	manifest, err := readVerifiedBackupManifest(snapshotDir, modes)
 	if err != nil {
 		return "", fmt.Errorf("verify recovery snapshot: %w", err)
+	}
+
+	if err := ValidateProtectedManifest(manifest, extra); err != nil {
+		return "", err
 	}
 
 	for _, file := range manifest.Files {

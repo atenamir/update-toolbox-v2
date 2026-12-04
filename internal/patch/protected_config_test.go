@@ -61,3 +61,18 @@ func TestConfiguredProtectedPathsBuildAndVerify(t *testing.T) {
 		t.Fatalf("rejected destination published: %v", err)
 	}
 }
+
+func TestStandaloneApplyRejectsOperatorProtectedPath(t *testing.T) {
+	install := t.TempDir()
+	archive := filepath.Join(t.TempDir(), "patch.tar.gz")
+	manifest := PatchManifest{FromVersion: "1.0.0", ToVersion: "1.1.0", Files: []PatchFile{
+		{Path: "New.php", Status: "A", SHA256: CalculateSHA256([]byte("new"))},
+	}}
+	writeApplyTestArchive(t, archive, manifest, []byte("new"))
+	if err := VerifyPatchArchiveWithPolicy(archive, []string{"new.php"}); err == nil {
+		t.Fatal("configured protection bypassed by verify")
+	}
+	if updated, backup, err := ApplyPatchToCopyWithPolicy(archive, install, []string{"New.php"}); err == nil || updated != "" || backup != "" {
+		t.Fatalf("configured protection bypassed by apply: %q %q %v", updated, backup, err)
+	}
+}
