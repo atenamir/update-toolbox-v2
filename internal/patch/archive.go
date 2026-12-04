@@ -125,8 +125,10 @@ func ValidatePatchManifest(manifest PatchManifest) error {
 		}
 	}
 
-	if err:=validateComposerTransition(manifest);err!=nil { return err }
-	if err := validateChangedFilesWithComposer(changedFiles,manifest.Composer!=nil); err != nil {
+	if err := validateComposerTransition(manifest); err != nil {
+		return err
+	}
+	if err := validateChangedFilesWithComposer(changedFiles, manifest.Composer != nil); err != nil {
 		return err
 	}
 	return validateManifestPathTrees(manifest.Files)

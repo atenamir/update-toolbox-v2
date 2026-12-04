@@ -17,7 +17,7 @@ type PatchManifest struct {
 	ToVersion     string                `json:"to_version"`
 	Files         []PatchFile           `json:"files"`
 	Target        *runtimeconfig.Target `json:"target,omitempty"`
-	Composer *ComposerTransition `json:"composer,omitempty"`
+	Composer      *ComposerTransition   `json:"composer,omitempty"`
 }
 
 type PatchFile struct {
@@ -54,7 +54,7 @@ func BuildPatchManifest(
 
 // ValidateChangedFiles checks paths, statuses and duplicates.
 func ValidateChangedFiles(files []ChangedFile) error {
-	return validateChangedFilesWithComposer(files,false)
+	return validateChangedFilesWithComposer(files, false)
 }
 
 func validateChangedFilesWithComposer(files []ChangedFile, composer bool) error {
@@ -71,7 +71,9 @@ func validateChangedFilesWithComposer(files []ChangedFile, composer bool) error 
 		}
 
 		if !composer || !vendorPathAllowed(file.Path) {
-			if err := requireSupportedDependencyChange(file.Path); err != nil { return err }
+			if err := requireSupportedDependencyChange(file.Path); err != nil {
+				return err
+			}
 		}
 
 		if protectedPatchPath(file.Path) {

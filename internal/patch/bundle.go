@@ -55,15 +55,19 @@ func BuildMultiComponentPackageWithConfigContext(ctx context.Context, releases [
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	return BuildMultiComponentPackageWithVendorConfigContext(ctx,releases,repos,outputPath,cfg,nil)
+	return BuildMultiComponentPackageWithVendorConfigContext(ctx, releases, repos, outputPath, cfg, nil)
 }
 
 // BuildMultiComponentPackageWithVendorConfigContext folds signed prepared
 // dependency artifacts into their application component patches.
-func BuildMultiComponentPackageWithVendorConfigContext(ctx context.Context,releases []Manifest,repos map[string]string,outputPath string,cfg runtimeconfig.Config,vendor map[string]VendorBuildInput)error {
-	if err:=cfg.Validate();err!=nil { return err }
-	if len(vendor)>0 && cfg.BundlePublicKey=="" { return fmt.Errorf("trusted bundle public key required for vendor artifacts") }
-	return buildMultiComponentPackageWithVendor(ctx,releases,repos,outputPath,&cfg.Target,cfg.ProtectedPaths,vendor,cfg.BundlePublicKey)
+func BuildMultiComponentPackageWithVendorConfigContext(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, cfg runtimeconfig.Config, vendor map[string]VendorBuildInput) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if len(vendor) > 0 && cfg.BundlePublicKey == "" {
+		return fmt.Errorf("trusted bundle public key required for vendor artifacts")
+	}
+	return buildMultiComponentPackageWithVendor(ctx, releases, repos, outputPath, &cfg.Target, cfg.ProtectedPaths, vendor, cfg.BundlePublicKey)
 }
 
 func buildMultiComponentPackage(releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string) error {
@@ -71,10 +75,10 @@ func buildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 }
 
 func buildMultiComponentPackageContext(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string) error {
-	return buildMultiComponentPackageWithVendor(ctx,releases,repos,outputPath,target,protected,nil,"")
+	return buildMultiComponentPackageWithVendor(ctx, releases, repos, outputPath, target, protected, nil, "")
 }
 
-func buildMultiComponentPackageWithVendor(ctx context.Context,releases []Manifest,repos map[string]string,outputPath string,target *runtimeconfig.Target,protected map[string][]string,vendor map[string]VendorBuildInput,publicKey string)error {
+func buildMultiComponentPackageWithVendor(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string, vendor map[string]VendorBuildInput, publicKey string) error {
 	if ctx == nil {
 		return fmt.Errorf("context required")
 	}
@@ -101,10 +105,17 @@ func buildMultiComponentPackageWithVendor(ctx context.Context,releases []Manifes
 		return fmt.Errorf("no changed components")
 	}
 
-	for component:=range vendor {
-		found:=false
-		for _,plan:=range plans { if plan.Name==component { found=true;break } }
-		if !found || (component!="baadbaan" && component!="technical") { return fmt.Errorf("unexpected vendor artifact for %q",component) }
+	for component := range vendor {
+		found := false
+		for _, plan := range plans {
+			if plan.Name == component {
+				found = true
+				break
+			}
+		}
+		if !found || (component != "baadbaan" && component != "technical") {
+			return fmt.Errorf("unexpected vendor artifact for %q", component)
+		}
 	}
 	stage, err := os.MkdirTemp("", "toolbox-bundle-stage-*")
 	if err != nil {
@@ -125,8 +136,10 @@ func buildMultiComponentPackageWithVendor(ctx context.Context,releases []Manifes
 		}
 		artifact := filepath.Join(stage, plan.Name+".tar.gz")
 		var input *VendorBuildInput
-		if value,ok:=vendor[plan.Name];ok { input=&value }
-		if _, err := buildComponentArchiveWithComposer(ctx, plan, artifact, target, protected[plan.Name],input,publicKey); err != nil {
+		if value, ok := vendor[plan.Name]; ok {
+			input = &value
+		}
+		if _, err := buildComponentArchiveWithComposer(ctx, plan, artifact, target, protected[plan.Name], input, publicKey); err != nil {
 			return fmt.Errorf("build %s: %w", plan.Name, err)
 		}
 		f, err := os.Open(artifact)

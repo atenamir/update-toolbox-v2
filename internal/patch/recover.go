@@ -109,8 +109,10 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 	if strings.TrimSpace(string(versionData)) != manifest.ToVersion {
 		return "", fmt.Errorf("recovery requires installed version %q", manifest.ToVersion)
 	}
-	if manifest.Composer!=nil {
-		if err:=verifyComposerTree(recovered,manifest.Composer.TargetTreeSHA256);err!=nil { return "",err }
+	if manifest.Composer != nil {
+		if err := verifyComposerTree(recovered, manifest.Composer.TargetTreeSHA256); err != nil {
+			return "", err
+		}
 	}
 	if err := checkRecoveryTargets(recovered, backup, manifest); err != nil {
 		return "", fmt.Errorf("recovery preflight: %w", err)
@@ -165,8 +167,10 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 			return "", closeErr
 		}
 	}
-	if manifest.Composer!=nil {
-		if err:=verifyComposerTree(recovered,manifest.Composer.SourceTreeSHA256);err!=nil { return "",err }
+	if manifest.Composer != nil {
+		if err := verifyComposerTree(recovered, manifest.Composer.SourceTreeSHA256); err != nil {
+			return "", err
+		}
 	}
 	//============ Change version only after restoring all files ====================
 	if err := recovered.WriteFile(
