@@ -33,7 +33,7 @@ func gitOutput(ctx context.Context, repoPath string, args ...string) ([]byte, er
 	cmd.Dir = repoPath
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
 	cmd.WaitDelay = 5 * time.Second
-	stdout := boundedGitOutput{limit:64<<20}
+	stdout := boundedGitOutput{limit: 64 << 20}
 	var stderr boundedGitStderr
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -46,11 +46,13 @@ func gitOutput(ctx context.Context, repoPath string, args ...string) ([]byte, er
 // Do not embed bytes.Buffer: its ReadFrom method would bypass the bounded Write.
 type boundedGitOutput struct {
 	buffer bytes.Buffer
-	limit int
+	limit  int
 }
 
-func (b *boundedGitOutput) Write(p []byte)(int,error) {
-	if len(p)>b.limit-b.buffer.Len() { return 0,fmt.Errorf("Git output exceeds limit") }
+func (b *boundedGitOutput) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.buffer.Len() {
+		return 0, fmt.Errorf("Git output exceeds limit")
+	}
 	return b.buffer.Write(p)
 }
 

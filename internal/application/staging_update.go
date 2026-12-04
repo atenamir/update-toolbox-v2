@@ -166,9 +166,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			"{service_backup_mode}": backupMode,
 		}
 		for _, command := range commands.Steps {
-			if backupMode=="native" && (command.Name==component+".snapshot-backup" || command.Name==component+".rollback") {
-				if !hasStageArg(command.Args,"{service_backup_mode}") || (command.Name==component+".rollback" && !hasStageArg(command.Args,"{verified_storage}")) {
-					return zero,fmt.Errorf("native backup adapter placeholders missing for %q",command.Name)
+			if backupMode == "native" && (command.Name == component+".snapshot-backup" || command.Name == component+".rollback") {
+				if !hasStageArg(command.Args, "{service_backup_mode}") || (command.Name == component+".rollback" && !hasStageArg(command.Args, "{verified_storage}")) {
+					return zero, fmt.Errorf("native backup adapter placeholders missing for %q", command.Name)
 				}
 			}
 			for i, arg := range command.Args {
@@ -420,7 +420,11 @@ func (r *stagingRunner) operationVersions() map[string]string {
 	return r.request.VersionFiles
 }
 
-func hasStageArg(args []string,want string)bool {
-	for _,arg:=range args { if arg==want { return true } }
+func hasStageArg(args []string, want string) bool {
+	for _, arg := range args {
+		if arg == want {
+			return true
+		}
+	}
 	return false
 }

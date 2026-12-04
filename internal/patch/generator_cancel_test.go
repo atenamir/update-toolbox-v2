@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -28,7 +28,9 @@ func TestCancelledGeneratorsDoNotPublish(t *testing.T) {
 }
 
 func TestGitOutputLimitCannotBeBypassedByCopy(t *testing.T) {
-	b:=boundedGitOutput{limit:8}
-	_,err:=io.Copy(&b,io.LimitReader(strings.NewReader("0123456789"),10))
-	if err==nil || b.buffer.Len()>8 { t.Fatalf("unbounded Git output %d %v",b.buffer.Len(),err) }
+	b := boundedGitOutput{limit: 8}
+	_, err := io.Copy(&b, io.LimitReader(strings.NewReader("0123456789"), 10))
+	if err == nil || b.buffer.Len() > 8 {
+		t.Fatalf("unbounded Git output %d %v", b.buffer.Len(), err)
+	}
 }
