@@ -13,9 +13,9 @@ import (
 )
 
 type lockOwner struct {
-	PID       int    `json:"pid"`
-	BootID    string `json:"boot_id"`
-	StartTime string `json:"start_time"`
+	PID          int    `json:"pid"`
+	BootID       string `json:"boot_id"`
+	StartTime    string `json:"start_time"`
 	PIDNamespace string `json:"pid_namespace,omitempty"`
 }
 
