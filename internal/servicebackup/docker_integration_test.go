@@ -98,8 +98,12 @@ func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
 	if sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='records' AND column_name='migrated';") != "0" {
 		t.Fatal("database schema not restored")
 	}
-	if sql("SELECT COUNT(*) FROM record_view;") != "2" { t.Fatal("view not restored") }
-	if sql("CALL count_records();") != "2" { t.Fatal("procedure not restored") }
+	if sql("SELECT COUNT(*) FROM record_view;") != "2" {
+		t.Fatal("view not restored")
+	}
+	if sql("CALL count_records();") != "2" {
+		t.Fatal("procedure not restored")
+	}
 	recovered, err := RestoreStorageToCopy(ctx, dir)
 	if err != nil {
 		t.Fatal(err)

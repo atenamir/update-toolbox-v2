@@ -20,8 +20,8 @@ import (
 // The approved account must have visibility of every object in its schema.
 // All writers, including DDL and events, must be fenced by the caller.
 type Inventory struct {
-	Objects []string `json:"objects"`
-	SchemaSHA256 string `json:"schema_sha256,omitempty"`
+	Objects      []string `json:"objects"`
+	SchemaSHA256 string   `json:"schema_sha256,omitempty"`
 }
 
 const maxInventoryBytes = 8 << 20
@@ -159,9 +159,13 @@ func CaptureInventory(ctx context.Context, r Request) (Inventory, error) {
 		return Inventory{}, err
 	}
 	inventory, err := parseInventory(output.Bytes())
-	if err != nil { return Inventory{}, err }
+	if err != nil {
+		return Inventory{}, err
+	}
 	if inventory.SchemaSHA256 == "" {
-		if len(inventory.Objects) != 0 { return Inventory{}, errors.New("schema definitions unavailable") }
+		if len(inventory.Objects) != 0 {
+			return Inventory{}, errors.New("schema definitions unavailable")
+		}
 		digest := sha256.Sum256(nil)
 		inventory.SchemaSHA256 = hex.EncodeToString(digest[:])
 	}
