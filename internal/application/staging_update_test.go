@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
+	"github.com/atenamir/update-toolbox-v2/internal/version"
 )
 
 func TestStagingUpdateRequiresOptIn(t *testing.T) {
@@ -63,6 +65,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			cfg.StagingExecution = true
 			cfg.BundlePublicKey = hex.EncodeToString(public)
 			cfg.StateDir = state
+			cfg.LogFile=filepath.Join(state,"updatetoolbox.log")
 			cfg.VersionFiles = map[string]string{"baadbaan": versionPath}
 			cfg.Workflows = map[string][]string{"baadbaan": orchestrator.CheckV1Coverage("baadbaan", nil).Required}
 			for _, name := range cfg.Workflows["baadbaan"] {
@@ -73,7 +76,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			}
 			publicMarker := filepath.Join(state, "public-probe")
 			cfg.Commands["baadbaan.public-health-check"] = runtimeconfig.Command{Executable: "/usr/bin/touch", Args: []string{publicMarker}}
-			cfg.Commands["baadbaan.snapshot-backup"] = runtimeconfig.Command{Executable: "/bin/cp", Args: []string{"{version_file}", "{operation_dir}"}}
+			cfg.Commands["baadbaan.snapshot-backup"] = runtimeconfig.Command{Executable: "/bin/sh", Args: []string{"-c","printf 'SECRET_FIXTURE_PASSWORD'; printf 'SECRET_FIXTURE_TOKEN' >&2; cp -- \"$1\" \"$2\"","backup","{version_file}","{operation_dir}"}}
 			cfg.Commands["baadbaan.rollback"] = runtimeconfig.Command{Executable: "/bin/sh", Args: []string{"-c", "cp -- \"$1/version.txt\" \"$2\"", "rollback", "{operation_dir}", "{version_file}"}}
 			cfg.Commands["baadbaan.files-apply"] = runtimeconfig.Command{Executable: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$1\" > \"$2\"", "apply", "{to_version}", "{version_file}"}}
 			if name == "backup-failure" {
@@ -99,6 +102,21 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 				t.Fatal(err)
 			}
 			result, err := (Service{}).RunStagingUpdate(context.Background(), cfg, bundle)
+			logBytes,logErr:=os.ReadFile(cfg.LogFile)
+			if logErr!=nil{t.Fatal(logErr)}
+			logText:=string(logBytes)
+			for _,word:=range []string{"Patch authentication failed","Patch extracting","Patch extracted","Update started","Get backup","exit=","Operation ID: "+result.OperationID}{
+				if !strings.Contains(logText,word){t.Fatalf("missing log event %q",word)}
+			}
+			if strings.Contains(logText,"SECRET_FIXTURE") {t.Fatal("sensitive command output leaked")}
+			if fail {
+				if strings.Contains(logText,"100%") || !strings.Contains(logText,"Update process failed")||!strings.Contains(logText,"Recovery / rollback evaluation started"){t.Fatal("incorrect failure log")}
+			}else{
+				if !strings.Contains(logText,"100%")||!strings.Contains(logText,"Update process succeeded"){t.Fatal("missing success log")}
+				if _,err:=(Service{}).RunStagingUpdate(context.Background(),cfg,bundle);!errors.Is(err,version.ErrSameVersion){t.Fatalf("same-version check: %v",err)}
+				repeated,err:=os.ReadFile(cfg.LogFile)
+				if err!=nil||!strings.Contains(string(repeated),"You are already using this version."){t.Fatal("missing repeated version message")}
+			}
 			want := "v1.1.0\n"
 			if fail {
 				want = "v1.0.0\n"

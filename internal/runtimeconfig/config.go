@@ -171,7 +171,7 @@ func (c Config) Validate() error {
 	if c.LogMaxSizeMB < 0 || c.LogMaxSizeMB > 1024 || c.LogMaxBackups < 0 || c.LogMaxBackups > 30 {
 		return fmt.Errorf("invalid update log rotation limits")
 	}
-	if c.LogFile != "" && (c.Target.OS != "linux" || !path.IsAbs(c.LogFile) || path.Clean(c.LogFile) != c.LogFile || strings.ContainsAny(c.LogFile, "\\\x00\r\n") || c.LogFile == "/") {
+	if c.LogFile != "" && (c.Target.OS != "linux" || !path.IsAbs(c.LogFile) || path.Clean(c.LogFile) != c.LogFile || strings.ContainsAny(c.LogFile, "\\\x00\r\n") || !strings.HasSuffix(c.LogFile,".log")) {
 		return fmt.Errorf("log_file must be a clean absolute Linux file path")
 	}
 	if c.StagingNativeServiceBackup && (!c.StagingExecution || c.DurableBackupDir == "" || c.Target.OS != "linux") {

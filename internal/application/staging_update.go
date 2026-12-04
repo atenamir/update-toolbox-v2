@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/atenamir/update-toolbox-v2/internal/updatelog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +15,7 @@ import (
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 	"github.com/atenamir/update-toolbox-v2/internal/selfupdate"
+	"github.com/atenamir/update-toolbox-v2/internal/updatelog"
 	"github.com/atenamir/update-toolbox-v2/internal/version"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
@@ -52,7 +52,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	started := time.Now()
 	phase := "Update initialization"
-	log.event("INFO", "================ Update Toolbox V2 ================")
+	if err:=log.begin();err!=nil{return zero,err}
 	log.event("INFO", "Update requested")
 	log.event("INFO", updatelog.Bar(0))
 	defer func() {

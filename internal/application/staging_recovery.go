@@ -191,7 +191,9 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	}
 	log, err := openUpdateLog(cfg, nil)
 	if err != nil {
-		return err
+		// Never block an authorized restore just because logging is unavailable.
+		_,_=fmt.Fprintln(os.Stderr,"WARNING: update log unavailable during recovery; using stderr")
+		log=&updateLog{}
 	}
 	log.id = id
 	log.event("WARN", "Offline recovery requested")

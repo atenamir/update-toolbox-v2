@@ -75,7 +75,7 @@ func (l *File) withLock(fn func(*os.Root, string) error) error {
 
 func checkRegular(info os.FileInfo) error {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode().IsRegular() || st.Nlink != 1 || st.Uid != uint32(os.Geteuid()) || info.Mode().Perm()&0037 != 0 {
+	if !ok || !info.Mode().IsRegular() || st.Nlink != 1 || st.Uid != uint32(os.Geteuid()) || info.Mode().Perm()&0137 != 0 || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky)!=0 {
 		return errors.New("log file must be owned by Toolbox, regular, unlinked and mode 0600 or 0640")
 	}
 	return nil

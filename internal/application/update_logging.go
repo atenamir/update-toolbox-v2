@@ -45,7 +45,9 @@ func openUpdateLog(cfg runtimeconfig.Config, display func(string)) (*updateLog, 
 	if err != nil {
 		return nil, fmt.Errorf("cannot open update log: %w", err)
 	}
-	return &updateLog{file: f, display: display}, nil
+	id,err:=orchestrator.NewOperationID()
+	if err!=nil{return nil,err}
+	return &updateLog{file:f,display:display,id:"attempt-"+id},nil
 }
 
 func (l *updateLog) event(level, message string) {
@@ -53,7 +55,7 @@ func (l *updateLog) event(level, message string) {
 		return
 	}
 	line := updatelog.Line(time.Now(), level, l.id, message)
-	if err := l.file.Append(line); err != nil && !l.warned {
+	if err := l.append(line); err != nil && !l.warned {
 		// A logging failure must never rewrite the result of a completed
 		// update or prevent compensation. The durable journal is authoritative.
 		l.warned = true
@@ -64,12 +66,33 @@ func (l *updateLog) event(level, message string) {
 	}
 }
 
+func (l *updateLog) append(line string) error {
+	if l.file==nil {
+		_,err:=fmt.Fprintln(os.Stderr,line)
+		return err
+	}
+	return l.file.Append(line)
+}
+
+// An unwritable log at admission prevents starting a new update. Later
+// logging errors must not block recovery or change a committed result.
+func (l *updateLog) begin()error {
+	line:=updatelog.Line(time.Now(),"INFO",l.id,"================ Update Toolbox V2 ================")
+	if err:=l.append(line);err!=nil{return fmt.Errorf("cannot write initial update log: %w",err)}
+	if l.display!=nil{l.display(line)}
+	return nil
+}
+
 func (l *updateLog) progress(result engine.Result) {
 	if l == nil {
 		return
 	}
-	l.id = result.OperationID
+	if l.id!=result.OperationID{
+		l.event("INFO","Operation ID: "+result.OperationID)
+		l.id=result.OperationID
+	}
 	p := result.State.Progress()
+	oldPercent:=l.percent
 	l.percent = p.Percent
 	for _, item := range result.State.Steps {
 		if item.Status == orchestrator.StatusRunning {
@@ -81,7 +104,9 @@ func (l *updateLog) progress(result engine.Result) {
 			break
 		}
 	}
-	l.event("INFO", fmt.Sprintf("%s (%d/%d steps)", updatelog.Bar(p.Percent), p.CompletedSteps, p.TotalSteps))
+	if p.Percent!=oldPercent {
+		l.event("INFO", fmt.Sprintf("%s (%d/%d steps)", updatelog.Bar(p.Percent), p.CompletedSteps, p.TotalSteps))
+	}
 }
 
 func stageLabel(name string) string {
