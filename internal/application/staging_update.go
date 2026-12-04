@@ -53,6 +53,10 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return zero, err
 	}
+	digest, err := authenticateBundleSnapshot(ctx, cfg, bundlePath, snapshot)
+	if err != nil {
+		return zero, err
+	}
 	artifactDir := filepath.Join(dir, "artifact")
 	manifest, err := patch.ExtractVerifiedMultiComponentPackage(snapshot, artifactDir)
 	if err != nil {
@@ -66,8 +70,8 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err != nil {
 		return zero, err
 	}
-	if err := VerifyConfiguredBundleTrust(cfg, bundlePath, preflight.ArtifactSHA256); err != nil {
-		return zero, err
+	if preflight.ArtifactSHA256 != digest {
+		return zero, errors.New("authenticated snapshot identity changed")
 	}
 	runner := &stagingRunner{
 		service: s, request: request, digest: preflight.ArtifactSHA256,

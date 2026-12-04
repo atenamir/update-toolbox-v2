@@ -52,14 +52,11 @@ func newBundlePreflightCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := (application.Service{}).Preflight(cmd.Context(), application.PreflightRequest{
+			result, err := (application.Service{}).PreflightWithConfig(cmd.Context(), cfg, application.PreflightRequest{
 				BundlePath: args[0], VersionFiles: map[string]string(versions),
 				VersionSchemes: map[string]string(schemes),
 			})
 			if err != nil {
-				return err
-			}
-			if err := application.VerifyConfiguredBundleTrust(cfg, args[0], result.ArtifactSHA256); err != nil {
 				return err
 			}
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(result)

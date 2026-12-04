@@ -3,6 +3,7 @@ package patch
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -153,4 +154,53 @@ func copyBundleForInspection(sourcePath, destinationPath string) error {
 		return syncErr
 	}
 	return closeErr
+}
+
+// HashBundleSnapshot hashes compressed bytes only. No gzip or TAR parser is
+// invoked. The caller owns an isolated snapshot and its lifetime.
+func HashBundleSnapshot(ctx context.Context, snapshot string) (string, error) {
+	if ctx == nil {
+		return "", fmt.Errorf("context required")
+	}
+	info, err := os.Lstat(snapshot)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 64<<30 {
+		return "", fmt.Errorf("invalid bounded bundle snapshot")
+	}
+	f, err := os.Open(snapshot)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() != info.Size() {
+		return "", fmt.Errorf("bundle snapshot changed")
+	}
+	hash := sha256.New()
+	reader := contextBundleReader{ctx: ctx, reader: f}
+	if _, err := io.CopyN(hash, reader, opened.Size()); err != nil {
+		return "", err
+	}
+	var extra [1]byte
+	if n, err := reader.Read(extra[:]); n != 0 || err != io.EOF {
+		return "", fmt.Errorf("bundle snapshot changed or cancelled")
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+type contextBundleReader struct {
+	ctx context.Context
+	reader io.Reader
+}
+
+func (r contextBundleReader) Read(data []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(data)
 }

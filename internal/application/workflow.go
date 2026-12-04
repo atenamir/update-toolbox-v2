@@ -26,11 +26,8 @@ type WorkflowPlanResult struct {
 // CLI/API preflight before exposing an operator-configured command sequence.
 func (s Service) PlanWorkflow(ctx context.Context, cfg runtimeconfig.Config, r WorkflowPlanRequest) (WorkflowPlanResult, error) {
 	var zero WorkflowPlanResult
-	preflight, err := s.Preflight(ctx, r.Preflight)
+	preflight, err := s.PreflightWithConfig(ctx, cfg, r.Preflight)
 	if err != nil {
-		return zero, err
-	}
-	if err := VerifyConfiguredBundleTrust(cfg, r.Preflight.BundlePath, preflight.ArtifactSHA256); err != nil {
 		return zero, err
 	}
 	found := false

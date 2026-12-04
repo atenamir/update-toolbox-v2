@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
@@ -22,4 +23,45 @@ func VerifyConfiguredBundleTrust(cfg runtimeconfig.Config, bundlePath, digest st
 		return fmt.Errorf("read required detached signature: %w", err)
 	}
 	return patch.VerifyBundleSignature(digest, cfg.BundlePublicKey, signature)
+}
+
+// PreflightWithConfig authenticates the compressed snapshot before passing
+// it to the archive parser. Both transports use this same trust boundary.
+func (s Service) PreflightWithConfig(ctx context.Context, cfg runtimeconfig.Config, request PreflightRequest) (PreflightResult, error) {
+	var zero PreflightResult
+	if err := cfg.Validate(); err != nil {
+		return zero, err
+	}
+	if cfg.BundlePublicKey == "" && !cfg.RequireBundleSignature {
+		return s.Preflight(ctx, request)
+	}
+	snapshot, cleanup, err := patch.CaptureBundleSnapshot(request.BundlePath)
+	if err != nil {
+		return zero, err
+	}
+	defer cleanup()
+	digest, err := authenticateBundleSnapshot(ctx, cfg, request.BundlePath, snapshot)
+	if err != nil {
+		return zero, err
+	}
+	request.BundlePath = snapshot
+	result, err := s.Preflight(ctx, request)
+	if err != nil {
+		return zero, err
+	}
+	if result.ArtifactSHA256 != digest {
+		return zero, fmt.Errorf("authenticated snapshot identity changed")
+	}
+	return result, nil
+}
+
+func authenticateBundleSnapshot(ctx context.Context, cfg runtimeconfig.Config, originalPath, snapshot string) (string, error) {
+	digest, err := patch.HashBundleSnapshot(ctx, snapshot)
+	if err != nil {
+		return "", err
+	}
+	if err := VerifyConfiguredBundleTrust(cfg, originalPath, digest); err != nil {
+		return "", err
+	}
+	return digest, nil
 }
