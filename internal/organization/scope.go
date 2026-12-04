@@ -22,7 +22,7 @@ func knownKeylessAssetScope(rule Rule) bool {
 }
 
 type outsideFingerprint struct {
-	Rows int
+	Rows   int
 	SHA256 [sha256.Size]byte
 }
 
@@ -33,16 +33,16 @@ type outsideFingerprint struct {
 func fingerprintOutsideScope(ctx context.Context, tx *sql.Tx, rule Rule, id uint64, table Table) (outsideFingerprint, error) {
 	var zero outsideFingerprint
 	q := "SELECT " + columns(table) + " FROM " + quote(rule.Table) + " WHERE NOT COALESCE((" + rule.Predicate + "),0)"
-	rows, err := tx.QueryContext(ctx, q, argsFor(rule,id)...)
+	rows, err := tx.QueryContext(ctx, q, argsFor(rule, id)...)
 	if err != nil {
-		return zero, fmt.Errorf("verify outside-tenant scope of %s: %w",rule.Table,err)
+		return zero, fmt.Errorf("verify outside-tenant scope of %s: %w", rule.Table, err)
 	}
 	defer rows.Close()
 	var hashes [][sha256.Size]byte
 	var total int64
 	for rows.Next() {
-		values := make([][]byte,len(table.Columns))
-		dest := make([]any,len(values))
+		values := make([][]byte, len(table.Columns))
+		dest := make([]any, len(values))
 		for i := range values {
 			dest[i] = &values[i]
 		}
@@ -56,27 +56,27 @@ func fingerprintOutsideScope(ctx context.Context, tx *sql.Tx, rule Rule, id uint
 			if value != nil {
 				frame[0] = 1
 			}
-			binary.BigEndian.PutUint64(frame[1:],uint64(len(value)))
+			binary.BigEndian.PutUint64(frame[1:], uint64(len(value)))
 			_, _ = h.Write(frame[:])
 			_, _ = h.Write(value)
-			total += int64(len(value))+int64(len(frame))
+			total += int64(len(value)) + int64(len(frame))
 		}
 		if len(hashes) >= maxRows || total > MaxSnapshotBytes {
 			return zero, errors.New("outside-tenant verification exceeds resource limit")
 		}
 		var digest [sha256.Size]byte
-		copy(digest[:],h.Sum(nil))
-		hashes = append(hashes,digest)
+		copy(digest[:], h.Sum(nil))
+		hashes = append(hashes, digest)
 	}
 	if err := rows.Err(); err != nil {
 		return zero, err
 	}
-	sort.Slice(hashes,func(i,j int)bool{return bytes.Compare(hashes[i][:],hashes[j][:])<0})
+	sort.Slice(hashes, func(i, j int) bool { return bytes.Compare(hashes[i][:], hashes[j][:]) < 0 })
 	h := sha256.New()
 	for _, digest := range hashes {
 		_, _ = h.Write(digest[:])
 	}
-	out := outsideFingerprint{Rows:len(hashes)}
-	copy(out.SHA256[:],h.Sum(nil))
-	return out,nil
+	out := outsideFingerprint{Rows: len(hashes)}
+	copy(out.SHA256[:], h.Sum(nil))
+	return out, nil
 }
