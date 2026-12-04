@@ -20,11 +20,11 @@ type BackupIntegrityIndex struct {
 	Files          []BackupIntegrityFile `json:"files"`
 }
 type BackupIntegrityFile struct {
-	Path   string  `json:"path"`
-	SHA256 string  `json:"sha256"`
-	Size   int64   `json:"size"`
-	Mode   *uint32 `json:"mode,omitempty"`
-	Owner *fileOwnership `json:"owner,omitempty"`
+	Path   string         `json:"path"`
+	SHA256 string         `json:"sha256"`
+	Size   int64          `json:"size"`
+	Mode   *uint32        `json:"mode,omitempty"`
+	Owner  *fileOwnership `json:"owner,omitempty"`
 }
 
 func backupFileDigest(root *os.Root, name string) (string, int64, error) {

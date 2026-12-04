@@ -30,8 +30,8 @@ func copyInstallationSnapshot(sourceDir, destinationDir string) error {
 	}
 	defer dest.Close()
 	type directory struct {
-		path string
-		mode os.FileMode
+		path  string
+		mode  os.FileMode
 		owner *fileOwnership
 	}
 	var dirs []directory
