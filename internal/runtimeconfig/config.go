@@ -32,6 +32,7 @@ type Config struct {
 	Commands         map[string]Command          `json:"commands,omitempty"`
 	Workflows        map[string][]string         `json:"workflows,omitempty"`
 	Services         map[string]ServiceInventory `json:"services,omitempty"`
+	AffectedComponents map[string][]string `json:"affected_components,omitempty"`
 	ProtectedPaths   map[string][]string         `json:"protected_paths,omitempty"`
 }
 
@@ -285,6 +286,7 @@ func (c Config) Validate() error {
 			}
 		}
 	}
+	if err:=c.validateAffectedComponents();err!=nil { return err }
 	if err := c.validateProtectedPaths(); err != nil {
 		return err
 	}

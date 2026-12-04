@@ -54,7 +54,7 @@ func writeRecoveryFile(dir, name string, data []byte) error {
 }
 
 func (r *stagingRunner) saveRecoveryPlan(id string) error {
-	p := recoveryPlan{OperationID: id, Versions: r.request.VersionFiles,
+	p := recoveryPlan{OperationID: id, Versions: r.operationVersions(),
 		Sources: r.sources, Targets: r.targets, Commands: map[string]workflow.Plan{}}
 	for component := range r.sources {
 		for _, suffix := range []string{"maintenance-enter", "internal-start", "rollback-health-check", "maintenance-exit", "rollback"} {
