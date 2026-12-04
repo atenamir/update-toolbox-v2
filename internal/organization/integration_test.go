@@ -120,4 +120,39 @@ func TestMariaDBTenantIsolationAndTransactionalRollback(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_organization WHERE organization_id=2").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("foreign tenant changed after failed keyless restore: %d %v", n, err)
 	}
+	// A declared cascade is safe only when approved children have been
+	// removed explicitly. Never implicitly delete an outside-scope row.
+	sqlRun("CREATE TABLE standard (id BIGINT PRIMARY KEY, organization_id BIGINT UNSIGNED NOT NULL, payload VARBINARY(100)) ENGINE=InnoDB")
+	sqlRun("CREATE TABLE domain (id BIGINT PRIMARY KEY, standard_id BIGINT NOT NULL, payload VARBINARY(100), FOREIGN KEY (standard_id) REFERENCES standard(id) ON DELETE CASCADE) ENGINE=InnoDB")
+	sqlRun("INSERT INTO standard VALUES (100,1,'original'),(200,2,'other')")
+	sqlRun("INSERT INTO domain VALUES (101,100,'original-child'),(201,200,'other-child')")
+	cascade, writeCascade, err := Select([]string{"standard","domain"}, []string{"standard","domain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cascadeSnapshot, err := Backup(ctx,db,"toolbox_lab",1,cascade)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlRun("UPDATE standard SET payload='changed' WHERE id=100")
+	sqlRun("UPDATE domain SET payload='changed-child' WHERE id=101")
+	if err := Restore(ctx,db,"toolbox_lab",1,cascade,writeCascade,cascadeSnapshot,save); err != nil {
+		t.Fatal(err)
+	}
+	sqlRun("CREATE TABLE external_reference (id INT PRIMARY KEY, standard_id BIGINT NOT NULL, FOREIGN KEY (standard_id) REFERENCES standard(id) ON DELETE CASCADE) ENGINE=InnoDB")
+	sqlRun("INSERT INTO external_reference VALUES (1,100)")
+	sqlRun("UPDATE standard SET payload='second' WHERE id=100")
+	sqlRun("UPDATE domain SET payload='second-child' WHERE id=101")
+	if err := Restore(ctx,db,"toolbox_lab",1,cascade,writeCascade,cascadeSnapshot,save); err == nil {
+		t.Fatal("unapproved cascade was accepted")
+	}
+	if err := db.QueryRowContext(ctx,"SELECT COUNT(*) FROM external_reference WHERE id=1").Scan(&n); err != nil || n != 1 {
+		t.Fatal("external reference changed",err)
+	}
+	if err := db.QueryRowContext(ctx,"SELECT payload FROM domain WHERE id=101").Scan(&own); err != nil || own != "second-child" {
+		t.Fatal("child delete was not rolled back",err)
+	}
+	if err := db.QueryRowContext(ctx,"SELECT payload FROM domain WHERE id=201").Scan(&other); err != nil || other != "other-child" {
+		t.Fatal("other tenant changed",err)
+	}
 }

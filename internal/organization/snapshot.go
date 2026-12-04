@@ -271,13 +271,6 @@ func checkMutationSafety(ctx context.Context, tx *sql.Tx, table string) error {
 	if count != 0 {
 		return fmt.Errorf("restore refuses trigger-bearing table %s", table)
 	}
-	// Never permit a scoped DELETE to cascade into another tenant/table.
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE UNIQUE_CONSTRAINT_SCHEMA=DATABASE() AND REFERENCED_TABLE_NAME=? AND (DELETE_RULE NOT IN ('RESTRICT','NO ACTION') OR UPDATE_RULE NOT IN ('RESTRICT','NO ACTION'))", table).Scan(&count); err != nil {
-		return err
-	}
-	if count != 0 {
-		return fmt.Errorf("restore refuses cascading relationships for %s", table)
-	}
 	return nil
 }
 
@@ -340,6 +333,9 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 		r := rules[i]
 		if !changed[r.Table] {
 			continue
+		}
+		if err := ensureNoCascadingRows(ctx, tx, r, id); err != nil {
+			return err
 		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM "+quote(r.Table)+" WHERE "+r.Predicate, argsFor(r, id)...)
 		if err != nil {
