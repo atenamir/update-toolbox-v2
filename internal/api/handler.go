@@ -195,6 +195,7 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 				}
 				scoped, cleanup, err := snapshotPreflightScopeContext(ctx, cfg, application.PreflightRequest{BundlePath: request.BundlePath})
 				if err != nil {
+					application.LogRejectedUpload(*cfg)
 					http.Error(w, "bundle outside approved inventory", http.StatusUnprocessableEntity)
 					return
 				}

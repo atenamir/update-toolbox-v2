@@ -27,3 +27,5 @@ Example:
 Failures show ERROR and a specific reason (already-current, downgrade, patch extraction/authentication, failed stage, timeout), followed by Update process failed; no success or 100% for that attempt. Offline recovery also logs to the same file, falling back to stderr if unavailable.
 
 Verify the actual V1 Supervisor directory and permissions on the Baadbaan test VM. This does not remove the production execution gate.
+
+Authenticated API uploads rejected before execution produce a safe rejection event without logging the requested path. Native SQL/storage backup, storage restore and database restore have separate duration events. Interactive CLI success/error/warning lines are green/red/yellow; NO_COLOR disables ANSI colors, and redirected streams and the log file are plain text.

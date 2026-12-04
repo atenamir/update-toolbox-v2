@@ -101,6 +101,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 		}
 		scoped, cleanup, err := snapshotPreflightScopeContext(r.Context(), &cfg, application.PreflightRequest{BundlePath: filepath.Join(cfg.BundleRoot, name)})
 		if err != nil {
+			application.LogRejectedUpload(cfg)
 			http.Error(w, "bundle or signature outside approved inventory", http.StatusUnprocessableEntity)
 			return
 		}
