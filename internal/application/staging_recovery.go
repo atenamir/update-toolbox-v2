@@ -71,7 +71,9 @@ func (r *stagingRunner) saveRecoveryPlan(id string) error {
 		suffixes := []string{"maintenance-enter", "internal-start", "rollback-health-check", "maintenance-exit", "rollback"}
 		if r.nativeConfig != nil && (component == "baadbaan" || component == "technical") {
 			suffixes = append(suffixes, "writer-fence-check")
-			if _,ok:=r.commands[component+".schema-reconcile"];ok{suffixes=append(suffixes,"schema-reconcile")}
+			if _, ok := r.commands[component+".schema-reconcile"]; ok {
+				suffixes = append(suffixes, "schema-reconcile")
+			}
 		}
 		if _, ok := r.commands[component+".public-health-check"]; ok {
 			suffixes = append(suffixes, "public-health-check")

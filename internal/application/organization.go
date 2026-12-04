@@ -95,7 +95,7 @@ func openOrganizationDB(cfg runtimeconfig.Config) (*sql.DB, error) {
 	return db, nil
 }
 
-func saveOrganizationSnapshot(ctx context.Context,dir, backupID string, s organization.Snapshot) error {
+func saveOrganizationSnapshot(ctx context.Context, dir, backupID string, s organization.Snapshot) error {
 	if !organizationBackupID.MatchString(backupID) {
 		return errors.New("invalid organization backup ID")
 	}
@@ -103,7 +103,7 @@ func saveOrganizationSnapshot(ctx context.Context,dir, backupID string, s organi
 	if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("organization backup already exists or unavailable")
 	}
-	raw, err := organization.EncodeContext(ctx,s)
+	raw, err := organization.EncodeContext(ctx, s)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func saveOrganizationSnapshot(ctx context.Context,dir, backupID string, s organi
 	return writeRecoveryFile(dir, name, b)
 }
 
-func loadOrganizationSnapshot(dir string, id uint64, backupID string,limit int64) (organization.Snapshot, error) {
+func loadOrganizationSnapshot(dir string, id uint64, backupID string, limit int64) (organization.Snapshot, error) {
 	var s organization.Snapshot
 	if !organizationBackupID.MatchString(backupID) {
 		return s, errors.New("invalid organization backup ID")
@@ -271,24 +271,28 @@ func RunOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID, actio
 		}
 	}()
 	database := cfg.Services["baadbaan"].DatabaseName
-	maxBytes:=cfg.Organization.MaxSnapshotMiB<<20
-	if maxBytes==0{maxBytes=organization.MaxSnapshotBytes}
-	ctx,err=organization.WithLimits(ctx,maxBytes,cfg.Organization.MaxRows)
-	if err!=nil{return p,err}
+	maxBytes := cfg.Organization.MaxSnapshotMiB << 20
+	if maxBytes == 0 {
+		maxBytes = organization.MaxSnapshotBytes
+	}
+	ctx, err = organization.WithLimits(ctx, maxBytes, cfg.Organization.MaxRows)
+	if err != nil {
+		return p, err
+	}
 	if action == "backup" {
 		s, err := organization.Backup(ctx, db, database, id, rules)
 		if err != nil {
 			return p, err
 		}
-		return p, saveOrganizationSnapshot(ctx,cfg.DurableBackupDir, p.BackupID, s)
+		return p, saveOrganizationSnapshot(ctx, cfg.DurableBackupDir, p.BackupID, s)
 	}
-	s, err := loadOrganizationSnapshot(cfg.DurableBackupDir, id, backupID,int64(maxBytes))
+	s, err := loadOrganizationSnapshot(cfg.DurableBackupDir, id, backupID, int64(maxBytes))
 	if err != nil {
 		return p, err
 	}
 	err = organization.Restore(ctx, db, database, id, rules, mutable, s, func(before organization.Snapshot) error {
 		p.SafetyBackupID = op
-		if err := saveOrganizationSnapshot(ctx,cfg.DurableBackupDir, op, before); err != nil {
+		if err := saveOrganizationSnapshot(ctx, cfg.DurableBackupDir, op, before); err != nil {
 			return err
 		}
 		return saveOrganizationProgress(cfg, p)

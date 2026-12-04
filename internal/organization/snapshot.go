@@ -194,7 +194,7 @@ func capture(ctx context.Context, tx *sql.Tx, database string, id uint64, rules 
 		return s, err
 	}
 	total, size := 0, 0
-	limit:=limits(ctx)
+	limit := limits(ctx)
 	for _, r := range rules {
 		t, err := schema(ctx, tx, r.Table)
 		if err != nil {
@@ -335,21 +335,29 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 		}
 		changed[r.Table] = true
 	}
-	selected:=map[string]bool{}
-	for _,r:=range rules{selected[r.Table]=true}
-	inPlace:=map[string][]rowUpdate{}
-	for i,r:=range rules{
-		if !changed[r.Table]{continue}
-		updates,err:=planStableParentUpdates(ctx,tx,r,id,before.Tables[i],want.Tables[i],selected,changed,mutable)
-		if err!=nil{return err}
-		if len(updates)>0{inPlace[r.Table]=updates}
+	selected := map[string]bool{}
+	for _, r := range rules {
+		selected[r.Table] = true
+	}
+	inPlace := map[string][]rowUpdate{}
+	for i, r := range rules {
+		if !changed[r.Table] {
+			continue
+		}
+		updates, err := planStableParentUpdates(ctx, tx, r, id, before.Tables[i], want.Tables[i], selected, changed, mutable)
+		if err != nil {
+			return err
+		}
+		if len(updates) > 0 {
+			inPlace[r.Table] = updates
+		}
 	}
 	if err := saveSafety(before); err != nil {
 		return fmt.Errorf("pre-restore safety snapshot: %w", err)
 	}
 	for i := len(rules) - 1; i >= 0; i-- {
 		r := rules[i]
-		if !changed[r.Table] || len(inPlace[r.Table])>0 {
+		if !changed[r.Table] || len(inPlace[r.Table]) > 0 {
 			continue
 		}
 		if err := ensureNoCascadingRows(ctx, tx, r, id); err != nil {
@@ -368,8 +376,10 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 		if !changed[r.Table] {
 			continue
 		}
-		if updates:=inPlace[r.Table];len(updates)>0{
-			if err:=applyParentUpdates(ctx,tx,updates);err!=nil{return err}
+		if updates := inPlace[r.Table]; len(updates) > 0 {
+			if err := applyParentUpdates(ctx, tx, updates); err != nil {
+				return err
+			}
 			continue
 		}
 		t := want.Tables[i]
@@ -413,9 +423,9 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 	return nil
 }
 
-func Encode(s Snapshot) ([]byte, error) {return EncodeContext(context.Background(),s)}
+func Encode(s Snapshot) ([]byte, error) { return EncodeContext(context.Background(), s) }
 
-func EncodeContext(ctx context.Context,s Snapshot) ([]byte,error){
+func EncodeContext(ctx context.Context, s Snapshot) ([]byte, error) {
 	b, err := json.Marshal(s)
 	if err != nil {
 		return nil, err

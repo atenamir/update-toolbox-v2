@@ -40,7 +40,7 @@ func fingerprintOutsideScope(ctx context.Context, tx *sql.Tx, rule Rule, id uint
 	defer rows.Close()
 	var hashes [][sha256.Size]byte
 	var total int64
-	limit:=limits(ctx)
+	limit := limits(ctx)
 	for rows.Next() {
 		values := make([][]byte, len(table.Columns))
 		dest := make([]any, len(values))

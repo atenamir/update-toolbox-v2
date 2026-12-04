@@ -82,15 +82,19 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 			return err
 		}
 		if err := r.log.measure(component+" — Restore database and verify schema", func() error {
-			var reconcile func(context.Context)error
-			if schemaPlan,ok:=r.commands[component+".schema-reconcile"];ok{
-				reconcile=func(ctx context.Context)error{
-					if err:=r.checkNativeWriterFence(ctx,component);err!=nil{return err}
-					if err:=r.log.measure(component+" — Reconcile migration-created database objects",func()error{return workflow.Run(ctx,schemaPlan,nil)});err!=nil{return err}
-					return r.checkNativeWriterFence(ctx,component)
+			var reconcile func(context.Context) error
+			if schemaPlan, ok := r.commands[component+".schema-reconcile"]; ok {
+				reconcile = func(ctx context.Context) error {
+					if err := r.checkNativeWriterFence(ctx, component); err != nil {
+						return err
+					}
+					if err := r.log.measure(component+" — Reconcile migration-created database objects", func() error { return workflow.Run(ctx, schemaPlan, nil) }); err != nil {
+						return err
+					}
+					return r.checkNativeWriterFence(ctx, component)
 				}
 			}
-			return servicebackup.RestoreDatabaseWithReconcile(ctx,cfg,component,r.operationID,r.sources[component],reconcile)
+			return servicebackup.RestoreDatabaseWithReconcile(ctx, cfg, component, r.operationID, r.sources[component], reconcile)
 		}); err != nil {
 			return err
 		}
