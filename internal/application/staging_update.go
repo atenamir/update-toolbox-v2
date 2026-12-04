@@ -49,7 +49,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	snapshot, _, err := patch.CaptureBundleSnapshotInContext(ctx,dir,bundlePath)
+	snapshot, _, err := patch.CaptureBundleSnapshotInContext(ctx, dir, bundlePath)
 	if err != nil {
 		return zero, err
 	}

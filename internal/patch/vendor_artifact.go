@@ -370,7 +370,7 @@ func ExtractVendorArtifact(ctx context.Context, artifactDir, sourceLock, publicK
 	if err != nil {
 		return "", err
 	}
-	snapshot, cleanup, err := CaptureBundleSnapshotInContext(ctx,"",filepath.Join(artifactDir,"vendor.tar.gz"))
+	snapshot, cleanup, err := CaptureBundleSnapshotInContext(ctx, "", filepath.Join(artifactDir, "vendor.tar.gz"))
 	if err != nil {
 		return "", err
 	}

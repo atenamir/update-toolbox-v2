@@ -47,16 +47,22 @@ func (s Service) Preflight(ctx context.Context, request PreflightRequest) (Prefl
 
 func (s Service) preflight(ctx context.Context, request PreflightRequest, protected map[string][]string) (PreflightResult, error) {
 	var empty PreflightResult
-	if ctx==nil { return empty,fmt.Errorf("context is required") }
-	if strings.TrimSpace(request.BundlePath)=="" { return empty,fmt.Errorf("bundle path is required") }
-	snapshot,cleanup,err:=patch.CaptureBundleSnapshotInContext(ctx,"",request.BundlePath)
-	if err!=nil { return empty,err }
+	if ctx == nil {
+		return empty, fmt.Errorf("context is required")
+	}
+	if strings.TrimSpace(request.BundlePath) == "" {
+		return empty, fmt.Errorf("bundle path is required")
+	}
+	snapshot, cleanup, err := patch.CaptureBundleSnapshotInContext(ctx, "", request.BundlePath)
+	if err != nil {
+		return empty, err
+	}
 	defer cleanup()
-	request.BundlePath=snapshot
-	return s.preflightSnapshot(ctx,request,protected)
+	request.BundlePath = snapshot
+	return s.preflightSnapshot(ctx, request, protected)
 }
 
-func (s Service) preflightSnapshot(ctx context.Context,request PreflightRequest,protected map[string][]string)(PreflightResult,error) {
+func (s Service) preflightSnapshot(ctx context.Context, request PreflightRequest, protected map[string][]string) (PreflightResult, error) {
 	var empty PreflightResult
 	if ctx == nil {
 		return empty, fmt.Errorf("context is required")

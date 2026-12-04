@@ -105,7 +105,9 @@ func copyScopedFileContext(ctx context.Context, root *os.Root, name, target stri
 	if !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() != info.Size() {
 		return fmt.Errorf("scoped input changed")
 	}
-	if err:=runtimeconfig.CheckCopySpace(filepath.Dir(target),uint64(opened.Size()));err!=nil { return err }
+	if err := runtimeconfig.CheckCopySpace(filepath.Dir(target), uint64(opened.Size())); err != nil {
+		return err
+	}
 	dst, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
