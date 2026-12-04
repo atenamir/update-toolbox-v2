@@ -144,14 +144,22 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 
 	// Directory-to-file compensation recreates the old directory tree.
 	// Restore its original local metadata after all children are populated.
-	for _,entry:=range directories {
-		dir,err:=recovered.Open(filepath.FromSlash(entry.Path))
-		if err!=nil { return "",err }
-		err=applyOwnership(dir,entry.Owner)
-		if err==nil { err=dir.Chmod(os.FileMode(entry.Mode)) }
-		closeErr:=dir.Close()
-		if err!=nil { return "",err }
-		if closeErr!=nil { return "",closeErr }
+	for _, entry := range directories {
+		dir, err := recovered.Open(filepath.FromSlash(entry.Path))
+		if err != nil {
+			return "", err
+		}
+		err = applyOwnership(dir, entry.Owner)
+		if err == nil {
+			err = dir.Chmod(os.FileMode(entry.Mode))
+		}
+		closeErr := dir.Close()
+		if err != nil {
+			return "", err
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
 	}
 	//============ Change version only after restoring all files ====================
 	if err := recovered.WriteFile(

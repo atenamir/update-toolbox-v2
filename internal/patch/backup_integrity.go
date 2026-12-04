@@ -15,14 +15,14 @@ import (
 // Hashes detect accidental corruption; they do not authenticate an attacker
 // able to rewrite both the backup and its index. Service/DB backups come later.
 type BackupIntegrityIndex struct {
-	FormatVersion  int                   `json:"format_version"`
-	ManifestSHA256 string                `json:"manifest_sha256"`
-	Files          []BackupIntegrityFile `json:"files"`
-	Directories []BackupIntegrityDirectory `json:"directories,omitempty"`
+	FormatVersion  int                        `json:"format_version"`
+	ManifestSHA256 string                     `json:"manifest_sha256"`
+	Files          []BackupIntegrityFile      `json:"files"`
+	Directories    []BackupIntegrityDirectory `json:"directories,omitempty"`
 }
 type BackupIntegrityDirectory struct {
-	Path string `json:"path"`
-	Mode uint32 `json:"mode"`
+	Path  string         `json:"path"`
+	Mode  uint32         `json:"mode"`
 	Owner *fileOwnership `json:"owner,omitempty"`
 }
 
@@ -87,7 +87,7 @@ func makeBackupIntegrityIndexWithOwners(dir string, manifest PatchManifest, mode
 	if err != nil {
 		return fmt.Errorf("hash backup manifest: %w", err)
 	}
-	index := BackupIntegrityIndex{FormatVersion: 1, ManifestSHA256: digest, Files: make([]BackupIntegrityFile, 0), Directories:directories}
+	index := BackupIntegrityIndex{FormatVersion: 1, ManifestSHA256: digest, Files: make([]BackupIntegrityFile, 0), Directories: directories}
 	for _, item := range manifest.Files {
 		if item.Status != "M" && item.Status != "D" {
 			continue
@@ -188,7 +188,7 @@ func readVerifiedBackupEntries(dir string, entries map[string]BackupIntegrityFil
 	return readVerifiedBackupMetadata(dir, entries, nil, originalModes...)
 }
 
-func readVerifiedBackupMetadata(dir string, entries map[string]BackupIntegrityFile, directories *[]BackupIntegrityDirectory, originalModes ...map[string]uint32) (PatchManifest,error) {
+func readVerifiedBackupMetadata(dir string, entries map[string]BackupIntegrityFile, directories *[]BackupIntegrityDirectory, originalModes ...map[string]uint32) (PatchManifest, error) {
 	var empty PatchManifest
 	if dir == "" || !filepath.IsAbs(dir) {
 		return empty, fmt.Errorf("backup directory must be absolute")
@@ -283,34 +283,49 @@ func readVerifiedBackupMetadata(dir string, entries map[string]BackupIntegrityFi
 			originalModes[0][entry.Path] = *entry.Mode
 		}
 	}
-	if err := validateTransitionDirectoryMetadata(manifest,index.Directories);err!=nil { return empty,err }
-	if directories!=nil { *directories=index.Directories }
+	if err := validateTransitionDirectoryMetadata(manifest, index.Directories); err != nil {
+		return empty, err
+	}
+	if directories != nil {
+		*directories = index.Directories
+	}
 	return manifest, nil
 }
 
 func validateTransitionDirectoryMetadata(manifest PatchManifest, directories []BackupIntegrityDirectory) error {
-	if len(directories)>maxBackupSnapshotFiles { return fmt.Errorf("too many backup directories") }
-	added,deleted:=map[string]bool{},map[string]bool{}
-	for _,file:=range manifest.Files {
-		if file.Status=="A" { added[file.Path]=true }
-		if file.Status=="D" {
-			for parent:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(file.Path)));parent!=".";parent=filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
-				deleted[parent]=true
+	if len(directories) > maxBackupSnapshotFiles {
+		return fmt.Errorf("too many backup directories")
+	}
+	added, deleted := map[string]bool{}, map[string]bool{}
+	for _, file := range manifest.Files {
+		if file.Status == "A" {
+			added[file.Path] = true
+		}
+		if file.Status == "D" {
+			for parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(file.Path))); parent != "."; parent = filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
+				deleted[parent] = true
 			}
 		}
 	}
-	seen:=map[string]bool{}
-	for _,dir:=range directories {
-		if !validPatchPath(dir.Path) || dir.Mode>0777 || seen[dir.Path] || !deleted[dir.Path] {
-			return fmt.Errorf("invalid transition directory metadata: %q",dir.Path)
+	seen := map[string]bool{}
+	for _, dir := range directories {
+		if !validPatchPath(dir.Path) || dir.Mode > 0777 || seen[dir.Path] || !deleted[dir.Path] {
+			return fmt.Errorf("invalid transition directory metadata: %q", dir.Path)
 		}
-		if err:=dir.Owner.validate();err!=nil { return err }
-		related:=false
-		for p:=dir.Path;p!=".";p=filepath.ToSlash(filepath.Dir(filepath.FromSlash(p))) {
-			if added[p] { related=true;break }
+		if err := dir.Owner.validate(); err != nil {
+			return err
 		}
-		if !related { return fmt.Errorf("unrelated transition directory metadata: %q",dir.Path) }
-		seen[dir.Path]=true
+		related := false
+		for p := dir.Path; p != "."; p = filepath.ToSlash(filepath.Dir(filepath.FromSlash(p))) {
+			if added[p] {
+				related = true
+				break
+			}
+		}
+		if !related {
+			return fmt.Errorf("unrelated transition directory metadata: %q", dir.Path)
+		}
+		seen[dir.Path] = true
 	}
 	return nil
 }

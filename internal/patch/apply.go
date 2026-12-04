@@ -344,15 +344,17 @@ func applyArchiveFiles(
 			)
 		}
 
-		hasher:=sha256.New()
-		_, copyErr := io.CopyN(io.MultiWriter(target,hasher), tr, header.Size)
-		if copyErr==nil && (hex.EncodeToString(hasher.Sum(nil))!=entry.SHA256 || header.Mode!=int64(targetPatchMode(entry))) {
-			copyErr=fmt.Errorf("applied bytes or mode differ from verified archive: %q",patchPath)
+		hasher := sha256.New()
+		_, copyErr := io.CopyN(io.MultiWriter(target, hasher), tr, header.Size)
+		if copyErr == nil && (hex.EncodeToString(hasher.Sum(nil)) != entry.SHA256 || header.Mode != int64(targetPatchMode(entry))) {
+			copyErr = fmt.Errorf("applied bytes or mode differ from verified archive: %q", patchPath)
 		}
 		if copyErr == nil {
 			copyErr = target.Chmod(os.FileMode(header.Mode))
 		}
-		if copyErr==nil { copyErr=target.Sync() }
+		if copyErr == nil {
+			copyErr = target.Sync()
+		}
 		closeErr := target.Close()
 
 		if copyErr != nil {

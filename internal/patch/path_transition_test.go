@@ -50,7 +50,11 @@ func TestPathTransitionRoundTrip(t *testing.T) {
 			archiveTestWriteFile(t, filepath.Join(install, oldPath), "source")
 			archiveTestWriteFile(t, filepath.Join(install, "unrelated.txt"), "preserve")
 			if reverse {
-				if runtime.GOOS=="linux" { if err:=os.Chmod(filepath.Join(install,"config"),0750);err!=nil { t.Fatal(err) } }
+				if runtime.GOOS == "linux" {
+					if err := os.Chmod(filepath.Join(install, "config"), 0750); err != nil {
+						t.Fatal(err)
+					}
+				}
 				unknown := filepath.Join(install, "config", "customer.txt")
 				archiveTestWriteFile(t, unknown, "customer")
 				if _, _, err := ApplyPatchToCopy(archive, install); err == nil || !strings.Contains(err.Error(), "untracked") {
@@ -79,9 +83,11 @@ func TestPathTransitionRoundTrip(t *testing.T) {
 			if err != nil || string(got) != "source" {
 				t.Fatalf("source %q %v", got, err)
 			}
-			if reverse && runtime.GOOS=="linux" {
-				info,err:=os.Stat(filepath.Join(recovered,"config"))
-				if err!=nil || info.Mode().Perm()!=0750 { t.Fatalf("directory mode was not restored: %v %v",info,err) }
+			if reverse && runtime.GOOS == "linux" {
+				info, err := os.Stat(filepath.Join(recovered, "config"))
+				if err != nil || info.Mode().Perm() != 0750 {
+					t.Fatalf("directory mode was not restored: %v %v", info, err)
+				}
 			}
 			got, err = os.ReadFile(filepath.Join(recovered, "unrelated.txt"))
 			if err != nil || string(got) != "preserve" {

@@ -74,13 +74,19 @@ func CreateBackupAt(
 	}()
 
 	plan, err := planPathTransitions(installed, manifest.Files, false)
-	if err != nil { return "",err }
-	directories := make([]BackupIntegrityDirectory,0,len(plan.dirs))
-	for _,name:=range plan.dirs {
-		info,err:=installed.Lstat(name)
-		if err!=nil { return "",err }
-		if !info.IsDir() { return "",fmt.Errorf("transition directory changed: %q",name) }
-		directories=append(directories,BackupIntegrityDirectory{Path:filepath.ToSlash(name),Mode:uint32(info.Mode().Perm()),Owner:readOwnership(info)})
+	if err != nil {
+		return "", err
+	}
+	directories := make([]BackupIntegrityDirectory, 0, len(plan.dirs))
+	for _, name := range plan.dirs {
+		info, err := installed.Lstat(name)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("transition directory changed: %q", name)
+		}
+		directories = append(directories, BackupIntegrityDirectory{Path: filepath.ToSlash(name), Mode: uint32(info.Mode().Perm()), Owner: readOwnership(info)})
 	}
 	modes := make(map[string]uint32)
 	owners := make(map[string]*fileOwnership)
