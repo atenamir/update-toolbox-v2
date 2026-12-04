@@ -32,6 +32,12 @@ type OperationBinder interface {
 	BindOperation(string) error
 }
 
+// ProgressObserver receives only successfully persisted checkpoints. The
+// terminal successful result is returned after lock release instead.
+type ProgressObserver interface {
+	ObserveProgress(Result)
+}
+
 type Result struct {
 	OperationID string                         `json:"operation_id"`
 	State       orchestrator.ExecutionSnapshot `json:"state"`
@@ -105,9 +111,12 @@ func ExecuteVerifiedPlan(
 		}
 	}
 	persist := func() error {
-		err := journal.Save(lock, id, manager.Snapshot())
+		snapshot := manager.Snapshot()
+		err := journal.Save(lock, id, snapshot)
 		if err != nil {
 			persistenceFailed = true
+		} else if observer, ok := runner.(ProgressObserver); ok && snapshot.Status != orchestrator.ExecutionSucceeded {
+			observer.ObserveProgress(Result{OperationID:id, State:snapshot})
 		}
 		return err
 	}

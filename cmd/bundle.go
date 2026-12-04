@@ -28,6 +28,9 @@ func newBundleCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if config.Target.OS != "linux" {
+				return fmt.Errorf("customer bundles require an explicit Linux target")
+			}
 			releases, err := patch.LoadManifest(args[0])
 			if err != nil {
 				return err

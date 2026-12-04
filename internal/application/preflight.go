@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/atenamir/update-toolbox-v2/internal/engine"
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -39,6 +40,8 @@ type PreflightResult struct {
 // any mutation.
 type Service struct {
 	Host func() runtimeconfig.Host
+	// Progress is optional and receives durable non-terminal update checkpoints.
+	Progress func(engine.Result)
 }
 
 func (s Service) Preflight(ctx context.Context, request PreflightRequest) (PreflightResult, error) {

@@ -116,6 +116,8 @@ func Load(path string) (Config, error) {
 		{"TOOLBOX_LINUX_DISTRO", &c.Target.Distro},
 		{"TOOLBOX_LINUX_FAMILY", &c.Target.Family},
 		{"TOOLBOX_BACKUP_DIR", &c.BackupDir},
+		{"TOOLBOX_DURABLE_BACKUP_DIR", &c.DurableBackupDir},
+		{"TOOLBOX_BUNDLE_PUBLIC_KEY", &c.BundlePublicKey},
 		{"TOOLBOX_STATE_DIR", &c.StateDir},
 		{"TOOLBOX_BUNDLE_ROOT", &c.BundleRoot},
 	} {
@@ -129,6 +131,9 @@ func Load(path string) (Config, error) {
 			return Config{}, fmt.Errorf("TOOLBOX_MAX_PARALLEL: %w", err)
 		}
 		c.MaxParallel = n
+	}
+	if err := applyCommandEnvironment(&c); err != nil {
+		return Config{}, err
 	}
 	for name, cmd := range c.Commands {
 		key := "TOOLBOX_COMMAND_" + strings.ToUpper(name)

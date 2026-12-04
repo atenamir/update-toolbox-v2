@@ -22,6 +22,11 @@ func newServeCmd() *cobra.Command {
 		Short: "Run the authenticated local HTTP API",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("listen") {
+				if value, ok := os.LookupEnv("TOOLBOX_API_LISTEN"); ok {
+					listen = value
+				}
+			}
 			token := os.Getenv("TOOLBOX_API_TOKEN")
 			if len(token) < 24 {
 				return fmt.Errorf("TOOLBOX_API_TOKEN must contain at least 24 characters")
@@ -90,7 +95,7 @@ func newServeCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8089", "Loopback HTTP listen address")
+	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:9990", "Loopback HTTP listen address; override with TOOLBOX_API_LISTEN")
 	cmd.Flags().StringVar(&configPath, "config", "", "Trusted JSON workflow configuration")
 	return cmd
 }

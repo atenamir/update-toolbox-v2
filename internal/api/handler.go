@@ -15,6 +15,7 @@ import (
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/version"
 )
 
 // NewHandler exposes a deliberately read-only V2 API. A bearer token is
@@ -111,7 +112,10 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 			result, err = service.Preflight(r.Context(), request)
 		}
 		if err != nil {
-			http.Error(w, "preflight rejected", http.StatusUnprocessableEntity)
+			code, message := publicUpdateError(err)
+			w.Header().Set("Content-Type","application/json")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code":code,"error":message})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -273,15 +277,31 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 func writeStagingUpdateResponse(w http.ResponseWriter, result application.StagingUpdateResult, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
+		code, message := publicUpdateError(err)
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(struct {
 			Error       string `json:"error"`
+			Code        string `json:"code"`
 			OperationID string `json:"operation_id,omitempty"`
 		}{
-			Error:       "staging update failed; inspect operation state",
+			Error:       message,
+			Code:        code,
 			OperationID: result.OperationID,
 		})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(result.Result)
+	_ = json.NewEncoder(w).Encode(application.OperationRecord{OperationID:result.OperationID,State:result.State,Progress:result.State.Progress()})
+}
+
+func publicUpdateError(err error) (string,string) {
+	switch {
+	case errors.Is(err,version.ErrSameVersion):
+		return "already_current","You are already using this version."
+	case errors.Is(err,version.ErrDowngrade):
+		return "downgrade_forbidden","Installing an older version is not allowed."
+	case errors.Is(err,version.ErrInstalledMismatch):
+		return "source_version_mismatch","The patch does not match the installed version."
+	default:
+		return "update_rejected","Update rejected or failed; inspect operation state."
+	}
 }

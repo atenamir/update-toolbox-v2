@@ -14,6 +14,7 @@ import (
 	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/engine"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/version"
 )
 
 func TestNewHandlerRequiresToken(t *testing.T) {
@@ -184,5 +185,14 @@ func TestStagingFailureResponsePreservesOperationIDWithoutLeakingDetails(t *test
 		if strings.Contains(res.Body.String(), "private") {
 			t.Fatal("failure response exposed private details")
 		}
+	}
+}
+
+func TestVersionErrorsAreMachineReadable(t *testing.T) {
+	for err,want:=range map[error]string{version.ErrSameVersion:"already_current",version.ErrDowngrade:"downgrade_forbidden",version.ErrInstalledMismatch:"source_version_mismatch"} {
+		res:=httptest.NewRecorder()
+		writeStagingUpdateResponse(res,application.StagingUpdateResult{},err)
+		var body map[string]string
+		if decodeErr:=json.Unmarshal(res.Body.Bytes(),&body);decodeErr!=nil||body["code"]!=want {t.Fatalf("unexpected error response %s",res.Body.String())}
 	}
 }

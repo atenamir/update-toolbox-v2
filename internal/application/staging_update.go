@@ -273,6 +273,12 @@ type stagingRunner struct {
 	archives                   map[string]componentArchiveIdentity
 }
 
+func (r *stagingRunner) ObserveProgress(result engine.Result) {
+	if r.service.Progress != nil {
+		r.service.Progress(result)
+	}
+}
+
 func (r *stagingRunner) BindOperation(id string) error {
 	r.operationID = id
 	if err := r.saveRecoveryPlan(id); err != nil {
