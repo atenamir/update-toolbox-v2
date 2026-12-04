@@ -41,7 +41,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 	if err := os.WriteFile(bundle+".sig", signature, 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"success", "compensation", "backup-failure"} {
+	for _, name := range []string{"success", "compensation", "backup-failure", "release-failure", "rollback-health-failure"} {
 		fail := name != "success"
 		t.Run(name, func(t *testing.T) {
 			state, err := os.MkdirTemp(".", ".staging-test-*")
@@ -66,7 +66,7 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			for _, name := range cfg.Workflows["baadbaan"] {
 				cfg.Commands[name] = runtimeconfig.Command{Executable: "/bin/true"}
 			}
-			for _, suffix := range []string{"maintenance-enter", "maintenance-exit", "health-check"} {
+			for _, suffix := range []string{"maintenance-enter", "internal-start", "maintenance-exit", "health-check", "rollback-health-check"} {
 				cfg.Commands["baadbaan."+suffix] = runtimeconfig.Command{Executable: "/bin/true"}
 			}
 			cfg.Commands["baadbaan.snapshot-backup"] = runtimeconfig.Command{Executable: "/bin/cp", Args: []string{"{version_file}", "{operation_dir}"}}
@@ -75,8 +75,13 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			if name == "backup-failure" {
 				cfg.Commands["baadbaan.snapshot-backup"] = runtimeconfig.Command{Executable: "/bin/false"}
 				cfg.Commands["baadbaan.rollback"] = runtimeconfig.Command{Executable: "/bin/false"}
+			} else if name == "release-failure" {
+				cfg.Commands["baadbaan.maintenance-exit"] = runtimeconfig.Command{Executable: "/bin/false"}
 			} else if fail {
 				cfg.Commands["baadbaan.health-check"] = runtimeconfig.Command{Executable: "/bin/false"}
+				if name == "rollback-health-failure" {
+					cfg.Commands["baadbaan.rollback-health-check"] = runtimeconfig.Command{Executable: "/bin/false"}
+				}
 			}
 			if err := os.WriteFile(bundle+".sig", make([]byte, ed25519.SignatureSize), 0600); err != nil {
 				t.Fatal(err)
@@ -91,6 +96,9 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 			want := "v1.1.0\n"
 			if fail {
 				want = "v1.0.0\n"
+				if name == "release-failure" {
+					want = "v1.1.0\n"
+				}
 				if err == nil || result.State.Status != orchestrator.ExecutionFailed {
 					t.Fatalf("expected failed operation: %+v %v", result, err)
 				}
@@ -110,24 +118,28 @@ func TestStagingUpdateAndCompensation(t *testing.T) {
 					t.Fatalf("backup failure incorrectly attempted rollback: %q %v", status, err)
 				}
 			}
-			if name == "compensation" {
-				// Simulate interrupted compensation by replacing the installed
-				// version after the original runner has exited.
-				if err := os.WriteFile(versionPath, []byte("v1.1.0\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := RecoverStagingOperation(context.Background(), cfg, result.OperationID); err != nil {
-					t.Fatal(err)
+			if name == "compensation" || name == "release-failure" {
+				if err := RecoverStagingOperation(context.Background(), cfg, result.OperationID); err == nil {
+					t.Fatal("destructive recovery retried after traffic release")
 				}
 				if err := RecoverStagingOperation(context.Background(), cfg, "wrong-operation"); err == nil {
 					t.Fatal("wrong recovery ID accepted")
+				}
+			}
+			if name == "rollback-health-failure" {
+				if _, err := os.Lstat(filepath.Join(result.Workspace, "recovery-traffic-release")); !os.IsNotExist(err) {
+					t.Fatalf("traffic released despite failed rollback health: %v", err)
 				}
 			}
 			got, err := os.ReadFile(versionPath)
 			if err != nil || string(got) != want {
 				t.Fatalf("version=%q err=%v want=%q", got, err, want)
 			}
-			if fail {
+			if name == "release-failure" || name == "rollback-health-failure" {
+				if err := ReconcileStagingOperation(cfg, result.OperationID); err == nil {
+					t.Fatal("unsafe operation reconciled")
+				}
+			} else if fail {
 				if err := ReconcileStagingOperation(cfg, "wrong-operation"); err == nil {
 					t.Fatal("wrong reconciliation ID accepted")
 				}

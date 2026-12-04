@@ -95,7 +95,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			return zero, fmt.Errorf("incomplete V1 command sequence for %q", component)
 		}
 		names := append([]string(nil), cfg.Workflows[component]...)
-		for _, suffix := range []string{"maintenance-enter", "snapshot-backup", "health-check", "maintenance-exit", "rollback"} {
+		for _, suffix := range []string{"maintenance-enter", "snapshot-backup", "internal-start", "health-check", "maintenance-exit", "rollback", "rollback-health-check"} {
 			names = append(names, component+"."+suffix)
 		}
 		if component == "docker" {
@@ -136,11 +136,17 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		}
 		add(step.Component, step.Action, step.Component+"."+step.Command)
 	}
+	// Internal readiness is separate from releasing public traffic. Keep
+	// the write fence in place until every affected component is healthy.
 	for _, part := range manifest.Components {
-		add(part.Name, orchestrator.ActionApply, part.Name+".maintenance-exit")
+		add(part.Name, orchestrator.ActionApply, part.Name+".internal-start")
 	}
 	for _, part := range manifest.Components {
 		add(part.Name, orchestrator.ActionVerify, part.Name+".health-check")
+	}
+	add(manifest.Components[0].Name, orchestrator.ActionVerify, "verified-before-release")
+	for _, part := range manifest.Components {
+		add(part.Name, orchestrator.ActionApply, part.Name+".maintenance-exit")
 	}
 	result, err := engine.ExecuteVerifiedPlan(ctx, journal, plan, runner)
 	retain = result.OperationID != ""
@@ -161,6 +167,7 @@ type stagingRunner struct {
 	entered         []string
 	backedUp        []string
 	mutationStarted bool
+	trafficReleaseStarted bool
 }
 
 func (r *stagingRunner) BindOperation(id string) error {
@@ -197,6 +204,12 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		return nil
 	}
 	component := step.Component
+	if step.Command == "verified-before-release" {
+		return nil
+	}
+	if step.Command == component+".maintenance-exit" {
+		r.trafficReleaseStarted = true
+	}
 	if step.Command == component+".maintenance-enter" {
 		r.entered = append(r.entered, component)
 	}
@@ -238,6 +251,15 @@ func (r *stagingRunner) run(ctx context.Context, name string) error {
 // Recovery is compensating execution, not a new update or a downgrade request.
 // The failed operation remains blocked for operator reconciliation.
 func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
+	// Once any ingress might have reopened, restoring a database snapshot
+	// could erase new customer writes. Refuse destructive compensation.
+	if r.trafficReleaseStarted {
+		return errors.Join(errors.New("traffic release attempted; forward reconciliation required, automatic rollback forbidden"),
+			writeRecoveryFile(r.workspace, "recovery-status.txt", []byte("traffic release attempted; manual reconciliation required\n")))
+	}
+	if _, err := os.Lstat(filepath.Join(r.workspace, "recovery-traffic-release")); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("recovery traffic release already attempted or marker unavailable; automatic rollback forbidden")
+	}
 	if err := writeRecoveryFile(r.workspace, "recovery-status.txt", []byte("compensation in progress\n")); err != nil {
 		return err
 	}
@@ -265,9 +287,32 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) error {
 		}
 	}
 	if recoveryErr == nil {
-		for i := len(r.entered) - 1; i >= 0; i-- {
-			if err := r.run(ctx, r.entered[i]+".maintenance-exit"); err != nil {
+		for _, component := range r.entered {
+			if err := r.run(ctx, component+".internal-start"); err != nil {
 				recoveryErr = errors.Join(recoveryErr, err)
+			}
+		}
+	}
+	if recoveryErr == nil {
+		for _, component := range r.entered {
+			if err := r.run(ctx, component+".rollback-health-check"); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+			}
+			if err := r.checkVersion(ctx, component, r.sources[component]); err != nil {
+				recoveryErr = errors.Join(recoveryErr, err)
+			}
+		}
+	}
+	if recoveryErr == nil && len(r.entered) != 0 {
+		// Record release intent durably before any external traffic can
+		// resume. A crash here must never trigger a second SQL restore.
+		recoveryErr = writeRecoveryFile(r.workspace, "recovery-traffic-release", []byte("started\n"))
+		if recoveryErr == nil {
+			for i := len(r.entered) - 1; i >= 0; i-- {
+				if err := r.run(ctx, r.entered[i]+".maintenance-exit"); err != nil {
+					recoveryErr = errors.Join(recoveryErr, err)
+					break
+				}
 			}
 		}
 	}

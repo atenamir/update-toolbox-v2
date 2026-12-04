@@ -53,7 +53,7 @@ func (r *stagingRunner) saveRecoveryPlan(id string) error {
 	p := recoveryPlan{OperationID: id, Versions: r.request.VersionFiles,
 		Sources: r.sources, Commands: map[string]workflow.Plan{}}
 	for component := range r.sources {
-		for _, suffix := range []string{"maintenance-enter", "maintenance-exit", "rollback"} {
+		for _, suffix := range []string{"maintenance-enter", "internal-start", "rollback-health-check", "maintenance-exit", "rollback"} {
 			name := component + "." + suffix
 			p.Commands[name] = r.commands[name]
 		}
@@ -144,6 +144,8 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 			return fmt.Errorf("recovery inventory changed for %q", c)
 		}
 		switch {
+		case step.Command == c+".maintenance-exit":
+			r.trafficReleaseStarted = true
 		case step.Command == c+".maintenance-enter":
 			r.entered = append(r.entered, c)
 		case step.Command == c+".snapshot-backup" && item.Status == orchestrator.StatusSucceeded:
