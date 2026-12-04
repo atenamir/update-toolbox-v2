@@ -179,5 +179,19 @@ func newOperationCmd() *cobra.Command {
 	prune.Flags().DurationVar(&age, "older-than", 7*24*time.Hour, "Minimum age before a successful workspace is eligible")
 	prune.Flags().BoolVar(&apply, "apply", false, "Explicitly remove eligible workspaces; default is dry run")
 	root.AddCommand(prune)
+	var nativeKeep int
+	var nativeAge time.Duration
+	var nativeApply,nativeAck bool
+	native:=&cobra.Command{Use:"prune-native",Short:"Review old verified native snapshots (dry run by default)",Args:cobra.NoArgs,RunE:func(cmd *cobra.Command,args []string)error{
+		if nativeApply&&!nativeAck{return errors.New("--ack-retention required: confirm external backup retention policy")}
+		cfg,err:=runtimeconfig.Load(configPath);if err!=nil{return err}
+		result,err:=application.PruneNativeSnapshots(cmd.Context(),cfg,nativeKeep,nativeAge,nativeApply)
+		return errors.Join(err,json.NewEncoder(cmd.OutOrStdout()).Encode(result))
+	}}
+	native.Flags().IntVar(&nativeKeep,"keep",3,"Minimum verified archived snapshots retained per component")
+	native.Flags().DurationVar(&nativeAge,"older-than",7*24*time.Hour,"Minimum snapshot age")
+	native.Flags().BoolVar(&nativeApply,"apply",false,"Delete reviewed eligible native snapshots")
+	native.Flags().BoolVar(&nativeAck,"ack-retention",false,"Confirm approved external backup retention")
+	root.AddCommand(native)
 	return root
 }
