@@ -45,4 +45,3 @@ func newStagingUpdateCmd() *cobra.Command {
 	command.Flags().BoolVar(&ack, "ack-staging", false, "Acknowledge disposable staging environment")
 	return command
 }
-
