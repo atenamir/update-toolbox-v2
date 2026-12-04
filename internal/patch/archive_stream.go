@@ -17,11 +17,11 @@ const (
 )
 
 type archiveStream struct {
-	file *os.File
+	file       *os.File
 	compressed *bufio.Reader
-	gzip *gzip.Reader
-	decoded *io.LimitedReader
-	tar *tar.Reader
+	gzip       *gzip.Reader
+	decoded    *io.LimitedReader
+	tar        *tar.Reader
 }
 
 // openBoundedArchive only accepts regular bounded inputs and a single gzip
