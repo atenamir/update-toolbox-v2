@@ -189,7 +189,6 @@ func checkRecoveryTargets(
 				)
 			}
 
-
 		}
 
 		if file.Status == "M" || file.Status == "D" {

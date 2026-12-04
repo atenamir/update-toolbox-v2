@@ -13,7 +13,7 @@ import (
 // that must become files. It is also used in reverse for compensation.
 type pathTransitionPlan struct {
 	files []string
-	dirs []string
+	dirs  []string
 }
 
 func planPathTransitions(root *os.Root, files []PatchFile, reverse bool) (pathTransitionPlan, error) {
@@ -23,7 +23,11 @@ func planPathTransitions(root *os.Root, files []PatchFile, reverse bool) (pathTr
 	for _, file := range files {
 		status := file.Status
 		if reverse {
-			if status == "A" { status = "D" } else if status == "D" { status = "A" }
+			if status == "A" {
+				status = "D"
+			} else if status == "D" {
+				status = "A"
+			}
 		}
 		switch status {
 		case "D":
@@ -41,19 +45,32 @@ func planPathTransitions(root *os.Root, files []PatchFile, reverse bool) (pathTr
 		for i := 1; i < len(parts); i++ {
 			parent := strings.Join(parts[:i], "/")
 			info, err := root.Lstat(filepath.FromSlash(parent))
-			if os.IsNotExist(err) { blocked = true; break }
-			if err != nil { return plan, err }
-			if info.IsDir() { continue }
+			if os.IsNotExist(err) {
+				blocked = true
+				break
+			}
+			if err != nil {
+				return plan, err
+			}
+			if info.IsDir() {
+				continue
+			}
 			if !info.Mode().IsRegular() || !deleted[parent] {
 				return plan, fmt.Errorf("unapproved parent conflict: %q", parent)
 			}
 			blocked = true
 			break
 		}
-		if blocked { continue }
+		if blocked {
+			continue
+		}
 		info, err := root.Lstat(filepath.FromSlash(name))
-		if os.IsNotExist(err) { continue }
-		if err != nil { return plan, err }
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return plan, err
+		}
 		if !info.IsDir() {
 			return plan, fmt.Errorf("added file already exists: %q", name)
 		}
@@ -63,9 +80,13 @@ func planPathTransitions(root *os.Root, files []PatchFile, reverse bool) (pathTr
 		occupied := map[string]bool{}
 		count := 0
 		err = fs.WalkDir(root.FS(), name, func(p string, entry fs.DirEntry, err error) error {
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			count++
-			if count > maxBackupSnapshotFiles { return fmt.Errorf("transition entry limit exceeded") }
+			if count > maxBackupSnapshotFiles {
+				return fmt.Errorf("transition entry limit exceeded")
+			}
 			if entry.IsDir() {
 				directories = append(directories, p)
 				return nil
@@ -75,26 +96,36 @@ func planPathTransitions(root *os.Root, files []PatchFile, reverse bool) (pathTr
 			}
 			for parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(p))); parent != "."; parent = filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
 				occupied[parent] = true
-				if parent == name { break }
+				if parent == name {
+					break
+				}
 			}
 			return nil
 		})
-		if err != nil { return plan, err }
+		if err != nil {
+			return plan, err
+		}
 		for _, directory := range directories {
-			if !occupied[directory] { return plan, fmt.Errorf("untracked empty transition directory: %q", directory) }
+			if !occupied[directory] {
+				return plan, fmt.Errorf("untracked empty transition directory: %q", directory)
+			}
 			plan.dirs = append(plan.dirs, filepath.FromSlash(directory))
 		}
 	}
-	sort.Slice(plan.dirs, func(i,j int) bool { return len(plan.dirs[i]) > len(plan.dirs[j]) })
+	sort.Slice(plan.dirs, func(i, j int) bool { return len(plan.dirs[i]) > len(plan.dirs[j]) })
 	return plan, nil
 }
 
 func (p pathTransitionPlan) remove(root *os.Root) error {
 	for _, path := range p.files {
-		if err := root.Remove(path); err != nil { return fmt.Errorf("delete %q: %w", path, err) }
+		if err := root.Remove(path); err != nil {
+			return fmt.Errorf("delete %q: %w", path, err)
+		}
 	}
 	for _, path := range p.dirs {
-		if err := root.Remove(path); err != nil { return fmt.Errorf("remove empty transition directory %q: %w", path, err) }
+		if err := root.Remove(path); err != nil {
+			return fmt.Errorf("remove empty transition directory %q: %w", path, err)
+		}
 	}
 	return nil
 }
@@ -104,14 +135,20 @@ func validateManifestPathTrees(files []PatchFile) error {
 	source, target := map[string]bool{}, map[string]bool{}
 	for _, file := range files {
 		name := strings.ToLower(file.Path)
-		if file.Status != "A" { source[name] = true }
-		if file.Status != "D" { target[name] = true }
+		if file.Status != "A" {
+			source[name] = true
+		}
+		if file.Status != "D" {
+			target[name] = true
+		}
 	}
-	for _, tree := range []map[string]bool{source,target} {
+	for _, tree := range []map[string]bool{source, target} {
 		for name := range tree {
-			for i := strings.LastIndex(name,"/"); i >= 0; i = strings.LastIndex(name,"/") {
+			for i := strings.LastIndex(name, "/"); i >= 0; i = strings.LastIndex(name, "/") {
 				name = name[:i]
-				if tree[name] { return fmt.Errorf("conflicting parent file %q", name) }
+				if tree[name] {
+					return fmt.Errorf("conflicting parent file %q", name)
+				}
 			}
 		}
 	}
