@@ -126,7 +126,7 @@ func findUniqueKey(ctx context.Context, tx *sql.Tx, t Table) ([]string, error) {
 	}
 	defer rows.Close()
 	type index struct {
-		name string
+		name    string
 		columns []string
 		invalid bool
 	}
