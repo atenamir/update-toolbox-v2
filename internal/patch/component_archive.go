@@ -29,6 +29,8 @@ type componentBlob struct {
 	objectID string
 	size     int64
 	mode     int64
+	preparedRoot string
+	preparedPath string
 }
 
 // BuildComponentArchive builds and verifies a component
@@ -55,6 +57,10 @@ func buildComponentArchiveManifest(plan ComponentRepositoryPlan, outputPath stri
 }
 
 func buildComponentArchiveManifestContext(ctx context.Context, plan ComponentRepositoryPlan, outputPath string, target *runtimeconfig.Target, extra []string) (PatchManifest, error) {
+	return buildComponentArchiveWithComposer(ctx,plan,outputPath,target,extra,nil,"")
+}
+
+func buildComponentArchiveWithComposer(ctx context.Context,plan ComponentRepositoryPlan,outputPath string,target *runtimeconfig.Target,extra []string,input *VendorBuildInput,publicKey string)(PatchManifest,error) {
 	if err := ctx.Err(); err != nil {
 		return PatchManifest{}, err
 	}
@@ -76,7 +82,7 @@ func buildComponentArchiveManifestContext(ctx context.Context, plan ComponentRep
 		return PatchManifest{}, fmt.Errorf("component versions are required")
 	}
 
-	changes, err := getComponentChangesContext(ctx, plan, extra)
+	changes, err := getComponentChangesWithComposer(ctx, plan, extra,input!=nil)
 	if err != nil {
 		return PatchManifest{}, fmt.Errorf("read component changes: %w", err)
 	}
@@ -139,6 +145,19 @@ func buildComponentArchiveManifestContext(ctx context.Context, plan ComponentRep
 		manifest.Files[len(manifest.Files)-1].Mode = uint32(blob.mode)
 	}
 
+	if input!=nil {
+		transition, files, vendorBlobs, cleanup, err:=prepareVendorTransition(ctx,plan,*input,publicKey)
+		if err!=nil { return PatchManifest{},err }
+		defer cleanup()
+		manifest.Composer=&transition
+		manifest.Files=append(manifest.Files,files...)
+		if len(manifest.Files)>maxComponentFiles { return PatchManifest{},fmt.Errorf("too many component files") }
+		for name,blob:=range vendorBlobs {
+			if _,ok:=blobs[name];ok || blob.size>maxComponentTotalSize-totalSize { return PatchManifest{},fmt.Errorf("vendor file conflict or size limit exceeded") }
+			blobs[name]=blob
+			totalSize+=blob.size
+		}
+	}
 	if err := ValidateProtectedManifest(manifest, extra); err != nil {
 		return PatchManifest{}, fmt.Errorf("invalid component manifest: %w", err)
 	}
@@ -175,7 +194,7 @@ func buildComponentArchiveManifestContext(ctx context.Context, plan ComponentRep
 		return PatchManifest{}, fmt.Errorf("close component archive: %w", err)
 	}
 
-	if err := VerifyPatchArchive(tmpPath); err != nil {
+	if _,err := ReadVerifiedPatchManifestContext(ctx,tmpPath); err != nil {
 		return PatchManifest{}, fmt.Errorf("verify component archive: %w", err)
 	}
 
@@ -244,11 +263,13 @@ func writeComponentArchiveContext(ctx context.Context, output *os.File, repoPath
 			return err
 		}
 
-		hash, err := writeGitBlobContext(ctx,
-			tw,
-			repoPath,
-			blob,
-		)
+		var hash string
+		var err error
+		if blob.preparedRoot!="" {
+			hash,err=writePreparedVendorBlob(ctx,tw,blob)
+		} else {
+			hash,err=writeGitBlobContext(ctx,tw,repoPath,blob)
+		}
 		if err != nil {
 			return fmt.Errorf(
 				"archive file %q: %w",

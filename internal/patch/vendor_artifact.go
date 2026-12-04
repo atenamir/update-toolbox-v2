@@ -157,60 +157,8 @@ func BuildVendorArtifact(ctx context.Context, sourceLock, preparedRoot, destinat
 		return err
 	}
 	m := VendorArtifactManifest{FormatVersion: 1, SourceLockSHA256: source}
-	var total int64
-	add := func(name string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !vendorPathAllowed(name) || len(m.Files) >= maxArchiveFiles-1 {
-			return fmt.Errorf("unsafe or excessive vendor path %q", name)
-		}
-		rel := filepath.FromSlash(name)
-		info, err := root.Lstat(rel)
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxComponentFileSize || info.Size() > maxArchiveSize-total ||
-			info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
-			return fmt.Errorf("invalid vendor file %q", name)
-		}
-		hash, size, err := backupFileDigest(root, rel)
-		if err != nil {
-			return err
-		}
-		if size != info.Size() {
-			return errors.New("vendor file size changed")
-		}
-		mode := uint32(0644)
-		if info.Mode().Perm()&0100 != 0 {
-			mode = 0755
-		}
-		m.Files = append(m.Files, VendorFile{Path: name, Size: size, SHA256: hash, Mode: mode})
-		total += size
-		return nil
-	}
-	for _, name := range []string{"composer.json", "composer.lock"} {
-		if err := add(name); err != nil {
-			return err
-		}
-	}
-	// Walk the rooted tree; every non-directory entry must be regular.
-	if err := filepath.WalkDir(filepath.Join(preparedRoot, "vendor"), func(p string, e os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if e.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(preparedRoot, p)
-		if err != nil {
-			return err
-		}
-		return add(filepath.ToSlash(rel))
-	}); err != nil {
+	m.Files, err = collectVendorFiles(ctx, root)
+	if err != nil {
 		return err
 	}
 	if err := validateVendorManifest(m); err != nil {

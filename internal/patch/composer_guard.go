@@ -12,7 +12,7 @@ import (
 func requireSupportedDependencyChange(name string) error {
 	path := strings.ToLower(name)
 	for _, root := range []string{"", "baadbaan_new/", "services/technical-risk-micro-service/"} {
-		if path == root+"composer.json" || path == root+"composer.lock" {
+		if path == root+"composer.json" || path == root+"composer.lock" || path == root+"vendor" || strings.HasPrefix(path, root+"vendor/") {
 			return fmt.Errorf("Composer dependency change %q requires a verified offline vendor artifact; this release format cannot produce one yet", name)
 		}
 	}

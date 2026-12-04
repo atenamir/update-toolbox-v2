@@ -31,6 +31,10 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 }
 
 func getComponentChangesContext(ctx context.Context, plan ComponentRepositoryPlan, extra []string) ([]ComponentFileChange, error) {
+	return getComponentChangesWithComposer(ctx,plan,extra,false)
+}
+
+func getComponentChangesWithComposer(ctx context.Context,plan ComponentRepositoryPlan,extra []string,composer bool)([]ComponentFileChange,error) {
 	if strings.TrimSpace(plan.Name) == "" ||
 		strings.TrimSpace(plan.RepoPath) == "" {
 		return nil, fmt.Errorf("component name and repository are required")
@@ -120,8 +124,8 @@ func getComponentChangesContext(ctx context.Context, plan ComponentRepositoryPla
 		}
 		seen[path] = true
 
-		if err := requireSupportedDependencyChange(path); err != nil {
-			return nil, err
+		if !composer || (path!="composer.json" && path!="composer.lock") {
+			if err:=requireSupportedDependencyChange(path);err!=nil { return nil,err }
 		}
 
 		change := ComponentFileChange{

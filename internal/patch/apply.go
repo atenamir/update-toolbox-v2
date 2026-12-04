@@ -119,6 +119,9 @@ func ApplyPatchToCopyWithPolicy(archivePath, installDir string, extra []string) 
 		return "", "", fmt.Errorf("apply patch files: %w", err)
 	}
 
+	if manifest.Composer!=nil {
+		if err:=verifyComposerTree(installed,manifest.Composer.TargetTreeSHA256);err!=nil { return "","",err }
+	}
 	//================= Update version only after all file operations succeed ===================
 	if err := installed.WriteFile(
 		"version.txt",
@@ -189,6 +192,9 @@ func checkApplyTargets(
 		return err
 	}
 
+	if manifest.Composer!=nil {
+		if err:=verifyComposerTree(installed,manifest.Composer.SourceTreeSHA256);err!=nil { return err }
+	}
 	if _, err := planPathTransitions(installed, manifest.Files, false); err != nil {
 		return err
 	}

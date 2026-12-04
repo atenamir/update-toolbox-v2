@@ -14,6 +14,7 @@ import (
 // is selected by V1-style package.json release history and per-component tags.
 func newBundleCreateCmd() *cobra.Command {
 	var configPath, outputPath string
+	var baadbaanVendor, baadbaanSource, technicalVendor, technicalSource string
 	var repos struct{ Baadbaan, Technical, Docker, Toolbox, Discovery string }
 	cmd := &cobra.Command{
 		Use:   "bundle-create <package.json>",
@@ -35,7 +36,11 @@ func newBundleCreateCmd() *cobra.Command {
 				"baadbaan": repos.Baadbaan, "technical": repos.Technical,
 				"docker": repos.Docker, "toolbox": repos.Toolbox, "discovery": repos.Discovery,
 			}
-			if err := patch.BuildMultiComponentPackageWithConfigContext(cmd.Context(), releases, paths, outputPath, config); err != nil {
+			vendor:=map[string]patch.VendorBuildInput{}
+			for name,pair:=range map[string][2]string{"baadbaan":{baadbaanSource,baadbaanVendor},"technical":{technicalSource,technicalVendor}} {
+				if pair[0]!="" || pair[1]!="" { vendor[name]=patch.VendorBuildInput{SourceRoot:pair[0],ArtifactDir:pair[1]} }
+			}
+			if err := patch.BuildMultiComponentPackageWithVendorConfigContext(cmd.Context(), releases, paths, outputPath, config,vendor); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Bundle created: %s\nTarget: %s/%s family=%s distro=%s\n", outputPath, config.Target.OS, config.Target.Arch, config.Target.Family, config.Target.Distro)
@@ -49,6 +54,10 @@ func newBundleCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repos.Docker, "repo-docker", "", "Docker Git repository path")
 	cmd.Flags().StringVar(&repos.Toolbox, "repo-toolbox", "", "Toolbox Git repository path")
 	cmd.Flags().StringVar(&repos.Discovery, "repo-discovery", "", "Discovery Git repository path")
+	cmd.Flags().StringVar(&baadbaanSource,"vendor-source-baadbaan","","Prepared source Composer tree (absolute path)")
+	cmd.Flags().StringVar(&baadbaanVendor,"vendor-baadbaan","","Signed target vendor artifact directory (absolute path)")
+	cmd.Flags().StringVar(&technicalSource,"vendor-source-technical","","Prepared source Composer tree (absolute path)")
+	cmd.Flags().StringVar(&technicalVendor,"vendor-technical","","Signed target vendor artifact directory (absolute path)")
 	_ = cmd.MarkFlagRequired("output")
 	return cmd
 }
