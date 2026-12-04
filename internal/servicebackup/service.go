@@ -32,10 +32,10 @@ type Entry struct {
 }
 
 type Manifest struct {
-	FormatVersion int     `json:"format_version"`
-	Service       string  `json:"service"`
-	Files         []Entry `json:"files"`
-	Identity *SnapshotIdentity `json:"identity,omitempty"`
+	FormatVersion int               `json:"format_version"`
+	Service       string            `json:"service"`
+	Files         []Entry           `json:"files"`
+	Identity      *SnapshotIdentity `json:"identity,omitempty"`
 }
 
 type Request struct {
@@ -102,7 +102,7 @@ func copyHashed(ctx context.Context, from *os.Root, to *os.Root, source, target 
 		return zero, err
 	}
 	h := sha256.New()
-	reader := contextReader{ctx:ctx, reader:input}
+	reader := contextReader{ctx: ctx, reader: input}
 	size, copyErr := io.CopyN(io.MultiWriter(output, h), reader, st.Size())
 	var extra [1]byte
 	n, extraErr := reader.Read(extra[:])
@@ -259,7 +259,7 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 		return "", err
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	manifest := Manifest{FormatVersion: 1, Service: r.Service, Files: entries, Identity:identity}
+	manifest := Manifest{FormatVersion: 1, Service: r.Service, Files: entries, Identity: identity}
 	if identity != nil {
 		manifest.FormatVersion = 2
 	}
@@ -347,10 +347,14 @@ func Verify(dir string) (Manifest, error) {
 		return zero, errors.New("service manifest contains trailing data")
 	}
 	if manifest.FormatVersion == 2 {
-		if err := validateSnapshotIdentity(manifest.Identity); err != nil { return zero,err }
-		if err := verifyCompletionMarker(root, data); err != nil { return zero,err }
+		if err := validateSnapshotIdentity(manifest.Identity); err != nil {
+			return zero, err
+		}
+		if err := verifyCompletionMarker(root, data); err != nil {
+			return zero, err
+		}
 	} else if manifest.FormatVersion != 1 || manifest.Identity != nil {
-		return zero,errors.New("unsupported service snapshot format")
+		return zero, errors.New("unsupported service snapshot format")
 	}
 	if !allowedService(manifest.Service) || len(manifest.Files) == 0 || len(manifest.Files) > maxFiles {
 		return zero, errors.New("invalid service manifest")
@@ -443,11 +447,13 @@ func Verify(dir string) (Manifest, error) {
 }
 
 type contextReader struct {
-	ctx context.Context
+	ctx    context.Context
 	reader io.Reader
 }
 
-func (r contextReader) Read(p []byte) (int,error) {
-	if err := r.ctx.Err(); err != nil { return 0,err }
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
 	return r.reader.Read(p)
 }
