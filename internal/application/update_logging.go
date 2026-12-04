@@ -175,27 +175,29 @@ func safeUpdateReason(err error, phase string) string {
 // LogRejectedUpload records a rejected, authenticated update admission.
 // No request filename, filesystem path or raw parser error is logged.
 func LogRejectedUpload(cfg runtimeconfig.Config) {
-	l,err:=openUpdateLog(cfg,nil)
-	if err!=nil{
-		_,_=fmt.Fprintln(os.Stderr,"WARNING: update log unavailable for rejected upload")
+	l, err := openUpdateLog(cfg, nil)
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "WARNING: update log unavailable for rejected upload")
 		return
 	}
-	l.event("ERROR","Patch upload rejected: file or signature unavailable in approved inventory")
-	l.event("ERROR","Update process failed before execution")
+	l.event("ERROR", "Patch upload rejected: file or signature unavailable in approved inventory")
+	l.event("ERROR", "Update process failed before execution")
 }
 
 // measure adds visible sub-stage timing without changing the execution plan,
 // persisted progress or error propagation.
-func (l *updateLog) measure(label string,fn func()error)error{
-	if l==nil{return fn()}
-	started:=time.Now()
-	l.event("INFO",label+" ...")
-	err:=fn()
-	elapsed:=time.Since(started).Round(time.Millisecond)
-	if err!=nil{
-		l.event("ERROR",fmt.Sprintf("%s — %s (%s)",label,safeUpdateReason(err,"Stage"),elapsed))
-	}else{
-		l.event("INFO",fmt.Sprintf("%s completed (%s)",label,elapsed))
+func (l *updateLog) measure(label string, fn func() error) error {
+	if l == nil {
+		return fn()
+	}
+	started := time.Now()
+	l.event("INFO", label+" ...")
+	err := fn()
+	elapsed := time.Since(started).Round(time.Millisecond)
+	if err != nil {
+		l.event("ERROR", fmt.Sprintf("%s — %s (%s)", label, safeUpdateReason(err, "Stage"), elapsed))
+	} else {
+		l.event("INFO", fmt.Sprintf("%s completed (%s)", label, elapsed))
 	}
 	return err
 }

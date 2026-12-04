@@ -34,8 +34,8 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 		if err := workflow.Run(ctx, plan, nil); err != nil {
 			return err
 		}
-		err := r.log.measure(component+" — Native database and storage backup",func()error{
-			_,err:=servicebackup.CreateFromHostDockerDurable(ctx,cfg,component,r.operationID,r.sources[component])
+		err := r.log.measure(component+" — Native database and storage backup", func() error {
+			_, err := servicebackup.CreateFromHostDockerDurable(ctx, cfg, component, r.operationID, r.sources[component])
 			return err
 		})
 		if err != nil {
@@ -53,9 +53,9 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 			return err
 		}
 		var storage string
-		err := r.log.measure(component+" — Verify and restore storage",func()error{
+		err := r.log.measure(component+" — Verify and restore storage", func() error {
 			var restoreErr error
-			storage,restoreErr=servicebackup.RestoreStorageToCopy(ctx,dir)
+			storage, restoreErr = servicebackup.RestoreStorageToCopy(ctx, dir)
 			return restoreErr
 		})
 		if err != nil {
@@ -81,8 +81,8 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 		if err := r.checkNativeWriterFence(ctx, component); err != nil {
 			return err
 		}
-		if err := r.log.measure(component+" — Restore database and verify schema",func()error{
-			return servicebackup.RestoreDatabaseFromOperation(ctx,cfg,component,r.operationID,r.sources[component])
+		if err := r.log.measure(component+" — Restore database and verify schema", func() error {
+			return servicebackup.RestoreDatabaseFromOperation(ctx, cfg, component, r.operationID, r.sources[component])
 		}); err != nil {
 			return err
 		}

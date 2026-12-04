@@ -5,8 +5,10 @@ import (
 	"testing"
 )
 
-func TestUpdateLogRedirectIsPlain(t *testing.T){
+func TestUpdateLogRedirectIsPlain(t *testing.T) {
 	var b bytes.Buffer
-	printUpdateLog(&b,"[ERROR] Update process failed")
-	if b.String()!="[ERROR] Update process failed\n"{t.Fatalf("redirected log changed: %q",b.String())}
+	printUpdateLog(&b, "[ERROR] Update process failed")
+	if b.String() != "[ERROR] Update process failed\n" {
+		t.Fatalf("redirected log changed: %q", b.String())
+	}
 }
