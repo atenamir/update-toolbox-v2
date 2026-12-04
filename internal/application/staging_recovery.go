@@ -294,22 +294,32 @@ func ReconcileStagingOperation(cfg runtimeconfig.Config, id string) (resultErr e
 	return journal.ArchiveReconciled(lock, id)
 }
 
-func readRecoveryMarker(root *os.Root, name string) (string,error) {
-	info,err := root.Lstat(name)
-	if err != nil { return "",err }
+func readRecoveryMarker(root *os.Root, name string) (string, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return "", err
+	}
 	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 129 || info.Mode().Perm()&0077 != 0 {
-		return "",errors.New("invalid private recovery marker")
+		return "", errors.New("invalid private recovery marker")
 	}
-	f,err := root.Open(name)
-	if err != nil { return "",err }
+	f, err := root.Open(name)
+	if err != nil {
+		return "", err
+	}
 	defer f.Close()
-	opened,err := f.Stat()
-	if err != nil { return "",err }
-	if !os.SameFile(info,opened) || opened.Size()!=info.Size() || !opened.Mode().IsRegular() {
-		return "",errors.New("recovery marker changed during open")
+	opened, err := f.Stat()
+	if err != nil {
+		return "", err
 	}
-	data,err := io.ReadAll(io.LimitReader(f,130))
-	if err != nil { return "",err }
-	if int64(len(data))!=info.Size() { return "",errors.New("recovery marker size changed") }
-	return string(data),nil
+	if !os.SameFile(info, opened) || opened.Size() != info.Size() || !opened.Mode().IsRegular() {
+		return "", errors.New("recovery marker changed during open")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 130))
+	if err != nil {
+		return "", err
+	}
+	if int64(len(data)) != info.Size() {
+		return "", errors.New("recovery marker size changed")
+	}
+	return string(data), nil
 }

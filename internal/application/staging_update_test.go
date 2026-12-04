@@ -189,15 +189,27 @@ func TestRecoveryPlanChecksumRejectsCorruption(t *testing.T) {
 }
 
 func TestRecoveryWorkspaceIgnoresUnboundCrashArtifacts(t *testing.T) {
-	if runtime.GOOS != "linux" { t.Skip("Linux recovery persistence") }
-	state:=t.TempDir()
-	orphan:=filepath.Join(state,"update-orphan")
-	if err:=os.Mkdir(orphan,0700); err!=nil { t.Fatal(err) }
-	if err:=os.WriteFile(filepath.Join(orphan,"recovery-plan.json"),[]byte("partial"),0600); err!=nil { t.Fatal(err) }
-	bound:=filepath.Join(state,"update-bound")
-	if err:=os.Mkdir(bound,0700); err!=nil { t.Fatal(err) }
-	r:= &stagingRunner{workspace:bound}
-	if err:=r.BindOperation("operation-fixture"); err!=nil { t.Fatal(err) }
-	_, found,err:=findRecoveryWorkspace(state,"operation-fixture")
-	if err!=nil || found!=bound { t.Fatalf("unbound crash prevented recovery: %q %v",found,err) }
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux recovery persistence")
+	}
+	state := t.TempDir()
+	orphan := filepath.Join(state, "update-orphan")
+	if err := os.Mkdir(orphan, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(orphan, "recovery-plan.json"), []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bound := filepath.Join(state, "update-bound")
+	if err := os.Mkdir(bound, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := &stagingRunner{workspace: bound}
+	if err := r.BindOperation("operation-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	_, found, err := findRecoveryWorkspace(state, "operation-fixture")
+	if err != nil || found != bound {
+		t.Fatalf("unbound crash prevented recovery: %q %v", found, err)
+	}
 }
