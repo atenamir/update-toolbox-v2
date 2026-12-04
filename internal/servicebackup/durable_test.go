@@ -15,9 +15,13 @@ func TestDurableOperationSnapshotAndCompletion(t *testing.T) {
 	}
 	r, _ := fixture(t, "baadbaan")
 	r.DatabaseDump.Database = "lab_source"
-	meta,err:=json.Marshal(map[string]any{"format_version":1,"sha256":r.DatabaseDump.SHA256,"size":r.DatabaseDump.Size,"database":r.DatabaseDump.Database})
-	if err!=nil { t.Fatal(err) }
-	if err:=os.WriteFile(filepath.Join(r.DatabaseDump.Directory,"integrity.json"),meta,0600);err!=nil { t.Fatal(err) }
+	meta, err := json.Marshal(map[string]any{"format_version": 1, "sha256": r.DatabaseDump.SHA256, "size": r.DatabaseDump.Size, "database": r.DatabaseDump.Database})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.DatabaseDump.Directory, "integrity.json"), meta, 0600); err != nil {
+		t.Fatal(err)
+	}
 	parent, err := os.MkdirTemp(".", ".durable-service-test-")
 	if err != nil {
 		t.Fatal(err)
