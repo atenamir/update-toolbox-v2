@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ func newServeCmd() *cobra.Command {
 	var listen, configPath string
 	cmd := &cobra.Command{
 		Use:   "serve",
+		Aliases: []string{"server"},
 		Short: "Run the authenticated local HTTP API",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,14 +57,16 @@ func newServeCmd() *cobra.Command {
 				return fmt.Errorf("API configuration must approve bundle_root and version_files")
 			}
 			configured := &loaded
-			handler, err := api.NewHandlerWithMutationToken(application.Service{}, token, os.Getenv("TOOLBOX_API_MUTATION_TOKEN"), configured)
+			hostCtx, stopHost := context.WithCancel(cmd.Context())
+			defer stopHost()
+			handler, err := api.NewHandlerWithContext(hostCtx, application.Service{}, token, os.Getenv("TOOLBOX_API_MUTATION_TOKEN"), configured)
 			if err != nil {
 				_ = listener.Close()
 				return err
 			}
 			server := &http.Server{
 				Handler:           handler,
-				BaseContext:       func(net.Listener) context.Context { return cmd.Context() },
+				BaseContext:       func(net.Listener) context.Context { return hostCtx },
 				ReadHeaderTimeout: 5 * time.Second,
 				ReadTimeout:       15 * time.Second,
 				WriteTimeout:      45 * time.Second,
@@ -73,10 +77,11 @@ func newServeCmd() *cobra.Command {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "API listening on %s\n", listener.Addr())
 			select {
 			case err := <-done:
+				stopHost()
 				if err == http.ErrServerClosed {
-					return nil
+					err=nil
 				}
-				return err
+				return errors.Join(err,shutdownBackground(handler,loaded.StagingExecution))
 			case <-cmd.Context().Done():
 				shutdownTimeout := 10 * time.Second
 				if loaded.StagingExecution {
@@ -84,14 +89,27 @@ func newServeCmd() *cobra.Command {
 				}
 				shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 				defer cancel()
-				if err := server.Shutdown(shutdownCtx); err != nil {
-					return err
+				stopHost()
+				shutdownErr := server.Shutdown(shutdownCtx)
+				if managed,ok:=handler.(interface{WaitBackground(context.Context)error});ok {
+					return errors.Join(shutdownErr,managed.WaitBackground(shutdownCtx))
 				}
-				return nil
+				return shutdownErr
 			}
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:9990", "Loopback HTTP listen address; override with TOOLBOX_API_LISTEN")
 	cmd.Flags().StringVar(&configPath, "config", "", "Trusted JSON workflow configuration")
 	return cmd
+}
+
+func shutdownBackground(handler http.Handler, staging bool) error {
+	timeout:=10*time.Second
+	if staging {timeout=35*time.Minute}
+	ctx,cancel:=context.WithTimeout(context.Background(),timeout)
+	defer cancel()
+	if managed,ok:=handler.(interface{WaitBackground(context.Context)error});ok {
+		return managed.WaitBackground(ctx)
+	}
+	return nil
 }

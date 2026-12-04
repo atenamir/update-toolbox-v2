@@ -1,0 +1,71 @@
+package application
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"regexp"
+
+	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
+	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+)
+
+var platformFilename = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
+
+// PlatformReceipt binds the filename polled by the V1-style UI to a V2
+// operation. The execution journal remains authoritative for recovery.
+type PlatformReceipt struct {
+	Filename string `json:"filename"`
+	OperationID string `json:"operation_id,omitempty"`
+	Status string `json:"status"`
+	Code string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+	Progress orchestrator.Progress `json:"progress"`
+}
+
+func ValidPlatformFilename(name string) bool { return platformFilename.MatchString(name) }
+
+func receiptFilename(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return "platform-"+hex.EncodeToString(sum[:])+".json"
+}
+
+func SavePlatformReceipt(cfg runtimeconfig.Config, p PlatformReceipt) error {
+	if !ValidPlatformFilename(p.Filename) {
+		return errors.New("invalid bundle filename")
+	}
+	if _, err := orchestrator.OpenJournal(cfg.StateDir); err != nil {
+		return err
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return writeRecoveryFile(cfg.StateDir,receiptFilename(p.Filename),b)
+}
+
+func ReadPlatformReceipt(cfg runtimeconfig.Config, name string) (PlatformReceipt,error) {
+	var p PlatformReceipt
+	if !ValidPlatformFilename(name) {
+		return p,errors.New("invalid bundle filename")
+	}
+	if _,err:=orchestrator.OpenJournal(cfg.StateDir);err!=nil {
+		return p,err
+	}
+	b,err:=readPrivateRecord(cfg.StateDir,receiptFilename(name),8192)
+	if err!=nil {return p,err}
+	if err:=strictRecordJSON(b,&p);err!=nil {return p,err}
+	if p.Filename!=name || p.Progress.Percent<0 || p.Progress.Percent>100 {
+		return PlatformReceipt{},errors.New("platform receipt identity mismatch")
+	}
+	switch p.Status {
+	case "queued","running","failed","succeeded":
+	default:
+		return PlatformReceipt{},errors.New("invalid platform receipt status")
+	}
+	if (p.Status=="succeeded")!=(p.Progress.Percent==100) {
+		return PlatformReceipt{},errors.New("invalid terminal platform progress")
+	}
+	return p,nil
+}

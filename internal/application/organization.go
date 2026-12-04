@@ -1,7 +1,6 @@
 package application
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -9,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -97,54 +95,6 @@ func openOrganizationDB(cfg runtimeconfig.Config) (*sql.DB, error) {
 	return db, nil
 }
 
-func privateOrganizationRead(dir, name string, limit int64) ([]byte, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	info, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > limit {
-		return nil, errors.New("invalid private organization record")
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(info, opened) || opened.Size() != info.Size() {
-		return nil, errors.New("organization record changed")
-	}
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) != info.Size() || int64(len(b)) > limit {
-		return nil, errors.New("organization record size changed")
-	}
-	return b, nil
-}
-
-func strictOrganizationJSON(data []byte, out any) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(out); err != nil {
-		return err
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
-		return errors.New("trailing organization JSON")
-	}
-	return nil
-}
-
 func saveOrganizationSnapshot(dir, backupID string, s organization.Snapshot) error {
 	if !organizationBackupID.MatchString(backupID) {
 		return errors.New("invalid organization backup ID")
@@ -170,19 +120,19 @@ func loadOrganizationSnapshot(dir string, id uint64, backupID string) (organizat
 	if !organizationBackupID.MatchString(backupID) {
 		return s, errors.New("invalid organization backup ID")
 	}
-	b, err := privateOrganizationRead(dir, organizationFile(id, backupID), organization.MaxSnapshotBytes+4096)
+	b, err := readPrivateRecord(dir, organizationFile(id, backupID), organization.MaxSnapshotBytes+4096)
 	if err != nil {
 		return s, err
 	}
 	var env organizationEnvelope
-	if err := strictOrganizationJSON(b, &env); err != nil {
+	if err := strictRecordJSON(b, &env); err != nil {
 		return s, err
 	}
 	sum := sha256.Sum256(env.Data)
 	if env.BackupID != backupID || env.SHA256 != hex.EncodeToString(sum[:]) {
 		return s, errors.New("organization backup checksum or identity mismatch")
 	}
-	if err := strictOrganizationJSON(env.Data, &s); err != nil {
+	if err := strictRecordJSON(env.Data, &s); err != nil {
 		return s, err
 	}
 	if s.OrganizationID != id {
@@ -211,11 +161,11 @@ func OrganizationStatus(cfg runtimeconfig.Config, rawID, action string) (Organiz
 	if action != "backup" && action != "restore" {
 		return p, errors.New("invalid organization operation")
 	}
-	b, err := privateOrganizationRead(cfg.StateDir, organizationStatusFile(id, action), 4096)
+	b, err := readPrivateRecord(cfg.StateDir, organizationStatusFile(id, action), 4096)
 	if err != nil {
 		return p, err
 	}
-	if err := strictOrganizationJSON(b, &p); err != nil {
+	if err := strictRecordJSON(b, &p); err != nil {
 		return p, err
 	}
 	if p.OrganizationID != id || p.Action != action {
