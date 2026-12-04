@@ -287,6 +287,9 @@ func restoreBackupFile(
 		}
 	}
 	if copyErr == nil {
+		copyErr = applyOwnership(target, expected.Owner)
+	}
+	if copyErr == nil {
 		copyErr = target.Chmod(mode)
 	}
 	if copyErr == nil {

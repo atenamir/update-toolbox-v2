@@ -11,7 +11,7 @@ import (
 // recovery. Unlike os.CopyFS, it retains the exact ordinary permission bits,
 // including on unchanged private configuration files. The caller must own
 // the private destination and quiesce the source for coherent snapshots.
-// Ownership, ACLs and other deployment metadata require a production adapter.
+// Linux ownership is retained; ACLs and other deployment metadata require a production adapter.
 func copyInstallationSnapshot(sourceDir, destinationDir string) error {
 	if err := checkInstallationFiles(sourceDir); err != nil {
 		return err
@@ -32,6 +32,7 @@ func copyInstallationSnapshot(sourceDir, destinationDir string) error {
 	type directory struct {
 		path string
 		mode os.FileMode
+		owner *fileOwnership
 	}
 	var dirs []directory
 	var total int64
@@ -62,7 +63,7 @@ func copyInstallationSnapshot(sourceDir, destinationDir string) error {
 			if err := dest.Mkdir(rel, 0700); err != nil {
 				return err
 			}
-			dirs = append(dirs, directory{rel, info.Mode().Perm()})
+			dirs = append(dirs, directory{rel, info.Mode().Perm(), readOwnership(info)})
 			return nil
 		}
 		if !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxBackupSnapshotBytes-total {
@@ -76,8 +77,20 @@ func copyInstallationSnapshot(sourceDir, destinationDir string) error {
 	}
 	// Preserve directory modes after populating the private copy.
 	for i := len(dirs) - 1; i >= 0; i-- {
-		if err := dest.Chmod(dirs[i].path, dirs[i].mode); err != nil {
+		directory, err := dest.Open(dirs[i].path)
+		if err != nil {
 			return err
+		}
+		err = applyOwnership(directory, dirs[i].owner)
+		if err == nil {
+			err = directory.Chmod(dirs[i].mode)
+		}
+		closeErr := directory.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
 		}
 	}
 	return nil
@@ -114,6 +127,9 @@ func copyInstallationFile(source, dest *os.Root, rel string, info os.FileInfo) e
 		} else if after.Size() != opened.Size() || !after.ModTime().Equal(opened.ModTime()) || after.Mode() != opened.Mode() {
 			copyErr = fmt.Errorf("installation entry changed during copy: %q", rel)
 		}
+	}
+	if copyErr == nil {
+		copyErr = applyOwnership(out, readOwnership(opened))
 	}
 	if copyErr == nil {
 		copyErr = out.Chmod(opened.Mode().Perm())

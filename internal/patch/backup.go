@@ -74,6 +74,7 @@ func CreateBackupAt(
 	}()
 
 	modes := make(map[string]uint32)
+	owners := make(map[string]*fileOwnership)
 	for _, file := range manifest.Files {
 		switch file.Status {
 		case "A":
@@ -82,11 +83,12 @@ func CreateBackupAt(
 
 		case "M", "D":
 			var mode uint32
-			if err := copyBackupFile(
+			var owner *fileOwnership
+			if err := copyBackupFileWithOwnership(
 				installed,
 				backupDir,
 				file.Path,
-				&mode,
+				&mode, &owner,
 			); err != nil {
 				return "", fmt.Errorf(
 					"back up %q: %w",
@@ -95,6 +97,7 @@ func CreateBackupAt(
 				)
 			}
 			modes[file.Path] = mode
+			owners[file.Path] = owner
 
 		default:
 			return "", fmt.Errorf(
@@ -116,7 +119,7 @@ func CreateBackupAt(
 		return "", fmt.Errorf("save backup manifest: %w", err)
 	}
 
-	if err := makeBackupIntegrityIndex(backupDir, manifest, modes); err != nil {
+	if err := makeBackupIntegrityIndexWithOwners(backupDir, manifest, modes, owners); err != nil {
 		return "", fmt.Errorf("write backup integrity index: %w", err)
 	}
 	if err := VerifyBackupIntegrity(backupDir); err != nil {
@@ -136,6 +139,14 @@ func copyBackupFile(
 	patchPath string,
 	modeOut ...*uint32,
 ) error {
+	var mode *uint32
+	if len(modeOut) > 0 {
+		mode = modeOut[0]
+	}
+	return copyBackupFileWithOwnership(installed, backupDir, patchPath, mode, nil)
+}
+
+func copyBackupFileWithOwnership(installed *os.Root, backupDir, patchPath string, modeOut *uint32, ownerOut **fileOwnership) error {
 
 	if !validPatchPath(patchPath) {
 		return fmt.Errorf("unsafe backup path %q", patchPath)
@@ -196,8 +207,11 @@ func copyBackupFile(
 		return fmt.Errorf("create backup file: %w", err)
 	}
 
-	if len(modeOut) > 0 && modeOut[0] != nil {
-		*modeOut[0] = uint32(openedInfo.Mode().Perm())
+	if modeOut != nil {
+		*modeOut = uint32(openedInfo.Mode().Perm())
+	}
+	if ownerOut != nil {
+		*ownerOut = readOwnership(openedInfo)
 	}
 	if openedInfo.Size() < 0 || openedInfo.Size() > maxBackupSnapshotBytes {
 		_ = target.Close()
@@ -211,6 +225,14 @@ func copyBackupFile(
 		}
 	}
 
+	if copyErr == nil {
+		after, err := source.Stat()
+		if err != nil {
+			copyErr = err
+		} else if after.Size() != openedInfo.Size() || !after.ModTime().Equal(openedInfo.ModTime()) || after.Mode() != openedInfo.Mode() {
+			copyErr = fmt.Errorf("source changed while creating backup")
+		}
+	}
 	if copyErr == nil {
 		copyErr = target.Sync()
 	}

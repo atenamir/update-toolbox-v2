@@ -30,6 +30,9 @@ func snapshotBackup(backupDir string) (string, error) {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return "", errors.New("backup directory must be a real directory")
 	}
+	if err := checkBackupOwnership(info); err != nil {
+		return "", err
+	}
 	source, err := os.OpenRoot(backupDir)
 	if err != nil {
 		return "", err

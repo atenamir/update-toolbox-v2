@@ -39,6 +39,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           go test ./internal/patch -run '^$' -bench '^BenchmarkStreamingComponentArchive$' -benchtime=1x -benchmem
+      - name: Privileged ownership fixture on Linux
+        if: runner.os == 'Linux'
+        run: |
+          go test -c -o "$RUNNER_TEMP/patch-ownership.test" ./internal/patch
+          sudo "$RUNNER_TEMP/patch-ownership.test" -test.run '^TestPrivilegedOwnershipRoundTrip$' -test.v
       - name: Build CLI and API executable
         run: go build ./...
       - name: Static vet

@@ -24,6 +24,7 @@ type BackupIntegrityFile struct {
 	SHA256 string  `json:"sha256"`
 	Size   int64   `json:"size"`
 	Mode   *uint32 `json:"mode,omitempty"`
+	Owner *fileOwnership `json:"owner,omitempty"`
 }
 
 func backupFileDigest(root *os.Root, name string) (string, int64, error) {
@@ -62,6 +63,14 @@ func backupFileDigest(root *os.Root, name string) (string, int64, error) {
 }
 
 func makeBackupIntegrityIndex(dir string, manifest PatchManifest, originalModes ...map[string]uint32) error {
+	var modes map[string]uint32
+	if len(originalModes) > 0 {
+		modes = originalModes[0]
+	}
+	return makeBackupIntegrityIndexWithOwners(dir, manifest, modes, nil)
+}
+
+func makeBackupIntegrityIndexWithOwners(dir string, manifest PatchManifest, modes map[string]uint32, owners map[string]*fileOwnership) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -88,13 +97,14 @@ func makeBackupIntegrityIndex(dir string, manifest PatchManifest, originalModes 
 			return fmt.Errorf("backup source hash mismatch for %q", item.Path)
 		}
 		entry := BackupIntegrityFile{Path: item.Path, SHA256: hash, Size: size}
-		if len(originalModes) > 0 {
-			mode, ok := originalModes[0][item.Path]
+		if modes != nil {
+			mode, ok := modes[item.Path]
 			if !ok {
 				return fmt.Errorf("missing original mode for %q", item.Path)
 			}
 			entry.Mode = &mode
 		}
+		entry.Owner = owners[item.Path]
 		index.Files = append(index.Files, entry)
 	}
 	data, err := json.MarshalIndent(index, "", "  ")
@@ -234,6 +244,9 @@ func readVerifiedBackupEntries(dir string, entries map[string]BackupIntegrityFil
 		}
 		if entry.Mode != nil && *entry.Mode > 0777 {
 			return empty, fmt.Errorf("invalid original file mode for %q", entry.Path)
+		}
+		if err := entry.Owner.validate(); err != nil {
+			return empty, err
 		}
 		if entry.Size < 0 {
 			return empty, fmt.Errorf("invalid backup size for %q", entry.Path)
