@@ -126,3 +126,21 @@ func (l *OperationLock) Release() error {
 	}
 	return nil
 }
+
+// RetainForRecovery closes the descriptor without unlinking the durable lock.
+// A failed journal write can leave an apparently successful but uncommitted
+// record. The next invocation must not proceed until offline reconciliation.
+func (l *OperationLock) RetainForRecovery() error {
+	if l == nil {
+		return errors.New("lock required")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.released || l.file == nil {
+		return errors.New("operation lock already released")
+	}
+	l.released = true
+	err := l.file.Close()
+	l.file = nil
+	return err
+}

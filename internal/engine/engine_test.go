@@ -171,3 +171,48 @@ func TestBindingFailureDoesNotPublishJournalOrExecuteSteps(t *testing.T) {
 		t.Fatalf("binding failure blocked next safe run: %v", err)
 	}
 }
+
+type journalFaultRunner struct {
+	fakeRunner
+	dir string
+}
+
+func (r *journalFaultRunner) RunStep(ctx context.Context, s orchestrator.Step) error {
+	if err := r.fakeRunner.RunStep(ctx, s); err != nil {
+		return err
+	}
+	if s.Number == 3 {
+		// Simulate failure to publish a checkpoint after the apply side effect.
+		if err := os.Rename(filepath.Join(r.dir, "state.json"), filepath.Join(r.dir, "prior.json")); err != nil {
+			return err
+		}
+		return os.Mkdir(filepath.Join(r.dir, "state.json"), 0700)
+	}
+	return nil
+}
+
+func TestJournalPublicationFailureRetainsOperationLock(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	j, err := orchestrator.OpenJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &journalFaultRunner{dir: dir}
+	result, err := ExecuteVerifiedPlan(context.Background(), j, plan(), runner)
+	if err == nil || result.OperationID == "" || len(runner.steps) != 3 {
+		t.Fatalf("expected failed publication after apply: %+v %v", result, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "prior.json"), filepath.Join(dir, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := j.Acquire(); err == nil {
+		_ = lock.Release()
+		t.Fatal("uncertain persistence allowed a new operation")
+	}
+}

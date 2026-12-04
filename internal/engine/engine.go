@@ -61,8 +61,15 @@ func ExecuteVerifiedPlan(
 	if err != nil {
 		return zero, fmt.Errorf("acquire operation lock: %w", err)
 	}
+	persistenceFailed := false
 	defer func() {
-		if releaseErr := lock.Release(); releaseErr != nil {
+		var releaseErr error
+		if persistenceFailed {
+			releaseErr = lock.RetainForRecovery()
+		} else {
+			releaseErr = lock.Release()
+		}
+		if releaseErr != nil {
 			if resultErr == nil {
 				resultErr = fmt.Errorf("release operation lock: %w", releaseErr)
 			} else {
@@ -78,6 +85,7 @@ func ExecuteVerifiedPlan(
 			return zero, fmt.Errorf("previous operation %q (%s) requires reconciliation before a new run", oldID, old.Status)
 		}
 		if err := journal.ArchiveSucceeded(lock); err != nil {
+			persistenceFailed = true
 			return zero, fmt.Errorf("archive successful previous operation: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -96,7 +104,14 @@ func ExecuteVerifiedPlan(
 			return zero, fmt.Errorf("bind operation artifacts: %w", err)
 		}
 	}
-	if err := journal.Save(lock, id, manager.Snapshot()); err != nil {
+	persist := func() error {
+		err := journal.Save(lock, id, manager.Snapshot())
+		if err != nil {
+			persistenceFailed = true
+		}
+		return err
+	}
+	if err := persist(); err != nil {
 		return Result{OperationID: id, State: manager.Snapshot()}, err
 	}
 	if recovery, ok := runner.(FailureHandler); ok {
@@ -118,7 +133,7 @@ func ExecuteVerifiedPlan(
 		if err := manager.StartStep(step.Number); err != nil {
 			return Result{OperationID: id, State: manager.Snapshot()}, err
 		}
-		if err := journal.Save(lock, id, manager.Snapshot()); err != nil {
+		if err := persist(); err != nil {
 			return Result{OperationID: id, State: manager.Snapshot()}, err
 		}
 
@@ -129,7 +144,7 @@ func ExecuteVerifiedPlan(
 			if failErr := manager.FailStep(step.Number, safeErr); failErr != nil {
 				return Result{OperationID: id, State: manager.Snapshot()}, failErr
 			}
-			if saveErr := journal.Save(lock, id, manager.Snapshot()); saveErr != nil {
+			if saveErr := persist(); saveErr != nil {
 				return Result{OperationID: id, State: manager.Snapshot()}, fmt.Errorf("step failed and journal persistence failed: %w", saveErr)
 			}
 			return Result{OperationID: id, State: manager.Snapshot()}, fmt.Errorf("step %d %s/%s: %w", step.Number, step.Component, step.Action, runErr)
@@ -137,7 +152,7 @@ func ExecuteVerifiedPlan(
 		if err := manager.SucceedStep(step.Number); err != nil {
 			return Result{OperationID: id, State: manager.Snapshot()}, err
 		}
-		if err := journal.Save(lock, id, manager.Snapshot()); err != nil {
+		if err := persist(); err != nil {
 			return Result{OperationID: id, State: manager.Snapshot()}, err
 		}
 	}
