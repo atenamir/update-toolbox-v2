@@ -154,8 +154,14 @@ func createSnapshot(ctx context.Context, r Request, parent string, identity *Sna
 	if !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
 		return "", errors.New("storage/app must be real directory")
 	}
-	if err := dbbackup.Verify(r.DatabaseDump.Directory); err != nil {
-		return "", fmt.Errorf("verify database input: %w", err)
+	var verifyErr error
+	if identity != nil {
+		verifyErr = dbbackup.VerifyResult(r.DatabaseDump)
+	} else {
+		verifyErr = dbbackup.Verify(r.DatabaseDump.Directory)
+	}
+	if verifyErr != nil {
+		return "", fmt.Errorf("verify database input: %w", verifyErr)
 	}
 	sqlPath := filepath.Join(r.DatabaseDump.Directory, "database.sql")
 	if filepath.Clean(sqlPath) != filepath.Clean(r.DatabaseDump.SQLPath) {

@@ -134,6 +134,14 @@ func Verify(dir string) error {
 	return verifyDump(dir, nil)
 }
 
+// VerifyResult checks the exact identity returned by a trusted dump operation.
+func VerifyResult(expected Result) error {
+	if expected.Database == "" || filepath.Clean(expected.SQLPath) != filepath.Join(expected.Directory,"database.sql") {
+		return errors.New("invalid database backup identity")
+	}
+	return verifyDump(expected.Directory, &expected)
+}
+
 const maxSQLDumpBytes int64 = 32 << 30
 
 func verifyDump(dir string, expected *Result) error {
