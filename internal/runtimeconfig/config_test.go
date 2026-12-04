@@ -134,3 +134,9 @@ func TestJSONWorkflowReferencesConfiguredCommands(t *testing.T) {
 		t.Fatal("unsupported workflow component accepted")
 	}
 }
+
+func TestNativeServiceBackupRequiresExplicitDurableStaging(t *testing.T) {
+	cfg:=Default()
+	cfg.StagingNativeServiceBackup=true
+	if cfg.Validate()==nil { t.Fatal("native backup without staging and durable path accepted") }
+}

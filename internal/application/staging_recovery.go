@@ -27,6 +27,8 @@ type recoveryPlan struct {
 	Sources     map[string]string        `json:"source_versions"`
 	Targets     map[string]string        `json:"target_versions,omitempty"`
 	Commands    map[string]workflow.Plan `json:"commands"`
+	NativeBackupDir string `json:"native_backup_dir,omitempty"`
+	NativeServices map[string]runtimeconfig.ServiceInventory `json:"native_services,omitempty"`
 }
 
 // Write an atomic, durable private record before any service is mutated.
@@ -56,6 +58,11 @@ func writeRecoveryFile(dir, name string, data []byte) error {
 func (r *stagingRunner) saveRecoveryPlan(id string) error {
 	p := recoveryPlan{OperationID: id, Versions: r.operationVersions(),
 		Sources: r.sources, Targets: r.targets, Commands: map[string]workflow.Plan{}}
+	if r.nativeConfig!=nil {
+		p.NativeBackupDir=r.nativeConfig.DurableBackupDir
+		p.NativeServices=map[string]runtimeconfig.ServiceInventory{}
+		for component:=range r.sources { if inventory,ok:=r.nativeConfig.Services[component];ok { p.NativeServices[component]=inventory } }
+	}
 	for component := range r.sources {
 		for _, suffix := range []string{"maintenance-enter", "internal-start", "rollback-health-check", "maintenance-exit", "rollback"} {
 			name := component + "." + suffix
@@ -172,7 +179,17 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 		return err
 	}
 	r := stagingRunner{workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
-		sources: p.Sources, commands: p.Commands}
+		sources: p.Sources, commands: p.Commands, operationID:id}
+	if (p.NativeBackupDir!="")!=cfg.StagingNativeServiceBackup { return errors.New("native backup mode changed since operation") }
+	if p.NativeBackupDir!="" {
+		if p.NativeBackupDir!=cfg.DurableBackupDir { return errors.New("durable backup directory changed since operation") }
+		for component:=range p.Sources {
+			if component!="baadbaan" && component!="technical" { continue }
+			inventory,ok:=p.NativeServices[component]
+			if !ok || inventory!=cfg.Services[component] { return fmt.Errorf("native recovery inventory changed for %q",component) }
+		}
+		r.nativeConfig=&cfg
+	}
 	for _, item := range state.Steps {
 		if item.Status == orchestrator.StatusPending {
 			break
