@@ -39,7 +39,7 @@ func TestPlatformRouteRejectsTraversalAndReportsAsyncFailure(t *testing.T) {
 	cfg.Target = runtimeconfig.Target{OS: "linux", Arch: runtime.GOARCH}
 	cfg.BackupDir = "/tmp"
 	cfg.StateDir = state
-	cfg.LogFile=filepath.Join(state,"updatetoolbox.log")
+	cfg.LogFile = filepath.Join(state, "updatetoolbox.log")
 	cfg.BundleRoot = root
 	cfg.VersionFiles = map[string]string{"baadbaan": filepath.Join(root, "version.txt")}
 	cfg.StagingExecution = true
@@ -130,7 +130,7 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	cfg := runtimeconfig.Default()
 	cfg.Target = runtimeconfig.Target{OS: "linux", Arch: runtime.GOARCH}
 	cfg.StateDir, cfg.BundleRoot, cfg.StagingExecution = state, root, true
-	cfg.LogFile=filepath.Join(state,"updatetoolbox.log")
+	cfg.LogFile = filepath.Join(state, "updatetoolbox.log")
 	cfg.RequireBundleSignature = true
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -241,9 +241,9 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	if got := status(); got.Code != "already_current" {
 		t.Fatalf("receipt lost after restart: %+v", got)
 	}
-	logged,err:=os.ReadFile(cfg.LogFile)
-	if err!=nil || !strings.Contains(string(logged),"Update process succeeded") || !strings.Contains(string(logged),"You are already using this version.") {
-		t.Fatalf("API did not share operational log: %v",err)
+	logged, err := os.ReadFile(cfg.LogFile)
+	if err != nil || !strings.Contains(string(logged), "Update process succeeded") || !strings.Contains(string(logged), "You are already using this version.") {
+		t.Fatalf("API did not share operational log: %v", err)
 	}
 
 }

@@ -45,9 +45,11 @@ func openUpdateLog(cfg runtimeconfig.Config, display func(string)) (*updateLog, 
 	if err != nil {
 		return nil, fmt.Errorf("cannot open update log: %w", err)
 	}
-	id,err:=orchestrator.NewOperationID()
-	if err!=nil{return nil,err}
-	return &updateLog{file:f,display:display,id:"attempt-"+id},nil
+	id, err := orchestrator.NewOperationID()
+	if err != nil {
+		return nil, err
+	}
+	return &updateLog{file: f, display: display, id: "attempt-" + id}, nil
 }
 
 func (l *updateLog) event(level, message string) {
@@ -67,8 +69,8 @@ func (l *updateLog) event(level, message string) {
 }
 
 func (l *updateLog) append(line string) error {
-	if l.file==nil {
-		_,err:=fmt.Fprintln(os.Stderr,line)
+	if l.file == nil {
+		_, err := fmt.Fprintln(os.Stderr, line)
 		return err
 	}
 	return l.file.Append(line)
@@ -76,10 +78,14 @@ func (l *updateLog) append(line string) error {
 
 // An unwritable log at admission prevents starting a new update. Later
 // logging errors must not block recovery or change a committed result.
-func (l *updateLog) begin()error {
-	line:=updatelog.Line(time.Now(),"INFO",l.id,"================ Update Toolbox V2 ================")
-	if err:=l.append(line);err!=nil{return fmt.Errorf("cannot write initial update log: %w",err)}
-	if l.display!=nil{l.display(line)}
+func (l *updateLog) begin() error {
+	line := updatelog.Line(time.Now(), "INFO", l.id, "================ Update Toolbox V2 ================")
+	if err := l.append(line); err != nil {
+		return fmt.Errorf("cannot write initial update log: %w", err)
+	}
+	if l.display != nil {
+		l.display(line)
+	}
 	return nil
 }
 
@@ -87,12 +93,12 @@ func (l *updateLog) progress(result engine.Result) {
 	if l == nil {
 		return
 	}
-	if l.id!=result.OperationID{
-		l.event("INFO","Operation ID: "+result.OperationID)
-		l.id=result.OperationID
+	if l.id != result.OperationID {
+		l.event("INFO", "Operation ID: "+result.OperationID)
+		l.id = result.OperationID
 	}
 	p := result.State.Progress()
-	oldPercent:=l.percent
+	oldPercent := l.percent
 	l.percent = p.Percent
 	for _, item := range result.State.Steps {
 		if item.Status == orchestrator.StatusRunning {
@@ -104,7 +110,7 @@ func (l *updateLog) progress(result engine.Result) {
 			break
 		}
 	}
-	if p.Percent!=oldPercent {
+	if p.Percent != oldPercent {
 		l.event("INFO", fmt.Sprintf("%s (%d/%d steps)", updatelog.Bar(p.Percent), p.CompletedSteps, p.TotalSteps))
 	}
 }

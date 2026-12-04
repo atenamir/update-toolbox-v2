@@ -52,7 +52,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	started := time.Now()
 	phase := "Update initialization"
-	if err:=log.begin();err!=nil{return zero,err}
+	if err := log.begin(); err != nil {
+		return zero, err
+	}
 	log.event("INFO", "Update requested")
 	log.event("INFO", updatelog.Bar(0))
 	defer func() {
