@@ -31,7 +31,8 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 	}
 	defer os.RemoveAll(snapshotDir)
 	modes := make(map[string]uint32)
-	manifest, err := readVerifiedBackupManifest(snapshotDir, modes)
+	entries := make(map[string]BackupIntegrityFile)
+	manifest, err := readVerifiedBackupEntries(snapshotDir, entries, modes)
 	if err != nil {
 		return "", fmt.Errorf("verify recovery snapshot: %w", err)
 	}
@@ -50,28 +51,6 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 	if err := checkInstallationFiles(installDir); err != nil {
 		return "", fmt.Errorf("check installation: %w", err)
 	}
-
-	versionData, err := os.ReadFile(
-		filepath.Join(installDir, "version.txt"),
-	)
-	if err != nil {
-		return "", fmt.Errorf("read installed version: %w", err)
-	}
-
-	installedVersion := strings.TrimSpace(string(versionData))
-	if installedVersion != manifest.ToVersion {
-		return "", fmt.Errorf(
-			"recovery requires version %q, installed version is %q",
-			manifest.ToVersion,
-			installedVersion,
-		)
-	}
-
-	installed, err := os.OpenRoot(installDir)
-	if err != nil {
-		return "", fmt.Errorf("open installation: %w", err)
-	}
-	defer installed.Close()
 
 	backupFilesPath := filepath.Join(snapshotDir, "files")
 	needsBackupFiles := false
@@ -97,15 +76,6 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 		defer backup.Close()
 	}
 
-	//================ Verify every operation before creating the recovery copy ==================
-	if err := checkRecoveryTargets(
-		installed,
-		backup,
-		manifest,
-	); err != nil {
-		return "", fmt.Errorf("recovery preflight: %w", err)
-	}
-
 	workDir, err := os.MkdirTemp("", "toolbox-recover-*")
 	if err != nil {
 		return "", fmt.Errorf("create recovery workspace: %w", err)
@@ -128,6 +98,18 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 		return "", fmt.Errorf("open recovery copy: %w", err)
 	}
 	defer recovered.Close()
+	// Validate the installation copy actually used for recovery, not an
+	// earlier view of the mutable source tree.
+	versionData, err := readBackupRegularFile(recovered, "version.txt", 4096)
+	if err != nil {
+		return "", fmt.Errorf("read installed version: %w", err)
+	}
+	if strings.TrimSpace(string(versionData)) != manifest.ToVersion {
+		return "", fmt.Errorf("recovery requires installed version %q", manifest.ToVersion)
+	}
+	if err := checkRecoveryTargets(recovered, backup, manifest); err != nil {
+		return "", fmt.Errorf("recovery preflight: %w", err)
+	}
 
 	for _, file := range manifest.Files {
 		relativePath, err := filepath.Localize(file.Path)
@@ -150,7 +132,7 @@ func RecoverPatchToCopyWithPolicy(installDir, backupDir string, extra []string) 
 				mode = 0600 // legacy lab backup without permission metadata
 			}
 			if err := restoreBackupFile(
-				backup, recovered, relativePath, os.FileMode(mode),
+				backup, recovered, relativePath, entries[file.Path], os.FileMode(mode),
 			); err != nil {
 				return "", fmt.Errorf(
 					"restore %q: %w",
@@ -247,26 +229,8 @@ func checkRecoveryTargets(
 
 // ============= hashRootFile calculates the SHA256 of an installed file ====================
 func hashRootFile(root *os.Root, relativePath string) (string, error) {
-	file, err := root.Open(relativePath)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-
-	info, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("not a regular file")
-	}
-
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
-		return "", err
-	}
-
-	return hex.EncodeToString(hasher.Sum(nil)), nil
+	digest, _, err := backupFileDigest(root, relativePath)
+	return digest, err
 }
 
 // ================ restoreBackupFile copies one old file back into ===================
@@ -275,7 +239,8 @@ func restoreBackupFile(
 	backup *os.Root,
 	installed *os.Root,
 	relativePath string,
-	mode ...os.FileMode,
+	expected BackupIntegrityFile,
+	mode os.FileMode,
 ) error {
 	info, err := backup.Lstat(relativePath)
 	if err != nil {
@@ -295,8 +260,8 @@ func restoreBackupFile(
 	if err != nil {
 		return err
 	}
-	if !openedInfo.Mode().IsRegular() {
-		return fmt.Errorf("opened backup is not a regular file")
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) || openedInfo.Size() != info.Size() || openedInfo.Size() != expected.Size || expected.Size < 0 || expected.Size > maxBackupSnapshotBytes {
+		return fmt.Errorf("backup identity or size mismatch")
 	}
 
 	if err := installed.MkdirAll(
@@ -323,9 +288,18 @@ func restoreBackupFile(
 		return err
 	}
 
-	_, copyErr := io.Copy(target, source)
-	if copyErr == nil && len(mode) > 0 {
-		copyErr = target.Chmod(mode[0])
+	h := sha256.New()
+	_, copyErr := io.CopyN(io.MultiWriter(target, h), source, expected.Size)
+	if copyErr == nil {
+		var extra [1]byte
+		if n, err := source.Read(extra[:]); n != 0 || err != io.EOF {
+			copyErr = fmt.Errorf("backup changed during restore")
+		} else if hex.EncodeToString(h.Sum(nil)) != expected.SHA256 {
+			copyErr = fmt.Errorf("restored bytes do not match verified backup hash")
+		}
+	}
+	if copyErr == nil {
+		copyErr = target.Chmod(mode)
 	}
 	if copyErr == nil {
 		copyErr = target.Sync()

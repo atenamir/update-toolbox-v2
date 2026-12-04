@@ -111,6 +111,7 @@ func snapshotBackup(backupDir string) (string, error) {
 		n, copyErr := io.CopyN(output, input, opened.Size())
 		var extra [1]byte
 		extraCount, extraErr := input.Read(extra[:])
+		after, statErr := input.Stat()
 		inCloseErr := input.Close()
 		syncErr := output.Sync()
 		outCloseErr := output.Close()
@@ -118,6 +119,12 @@ func snapshotBackup(backupDir string) (string, error) {
 			return fmt.Errorf("snapshot %q: %w", relative, copyErr)
 		}
 		if n != opened.Size() || extraCount != 0 || extraErr != io.EOF {
+			return fmt.Errorf("backup entry changed while copying: %q", relative)
+		}
+		if statErr != nil {
+			return statErr
+		}
+		if after.Size() != opened.Size() || !after.ModTime().Equal(opened.ModTime()) || after.Mode() != opened.Mode() {
 			return fmt.Errorf("backup entry changed while copying: %q", relative)
 		}
 		if inCloseErr != nil {

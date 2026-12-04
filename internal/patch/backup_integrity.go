@@ -143,8 +143,8 @@ func readBackupRegularFile(root *os.Root, name string, limit int64) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	if !opened.Mode().IsRegular() {
-		return nil, fmt.Errorf("%q opened as non-regular file", name)
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || info.Size() != opened.Size() {
+		return nil, fmt.Errorf("%q changed during open", name)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
@@ -161,6 +161,10 @@ func readBackupRegularFile(root *os.Root, name string, limit int64) ([]byte, err
 // This does not make concurrently mutable backup files immutable; callers must
 // operate on exclusive, trusted snapshots before production use.
 func readVerifiedBackupManifest(dir string, originalModes ...map[string]uint32) (PatchManifest, error) {
+	return readVerifiedBackupEntries(dir, nil, originalModes...)
+}
+
+func readVerifiedBackupEntries(dir string, entries map[string]BackupIntegrityFile, originalModes ...map[string]uint32) (PatchManifest, error) {
 	var empty PatchManifest
 	if dir == "" || !filepath.IsAbs(dir) {
 		return empty, fmt.Errorf("backup directory must be absolute")
@@ -240,6 +244,9 @@ func readVerifiedBackupManifest(dir string, originalModes ...map[string]uint32) 
 		}
 		if actual != entry.SHA256 || size != entry.Size {
 			return empty, fmt.Errorf("backup integrity mismatch for %q", entry.Path)
+		}
+		if entries != nil {
+			entries[entry.Path] = entry
 		}
 		if len(originalModes) > 0 && entry.Mode != nil {
 			originalModes[0][entry.Path] = *entry.Mode
