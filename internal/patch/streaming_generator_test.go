@@ -22,7 +22,7 @@ func TestStandaloneUsesPinnedStreamingManifest(t *testing.T) {
 	archiveTestGit(t, repo, "commit", "-m", "target")
 	archiveTestGit(t, repo, "tag", "v1.1.0")
 	releases := filepath.Join(t.TempDir(), "package.json")
-	archiveTestWriteFile(t, releases, `[{"version":"v1.0.0"},{"version":"v1.1.0"}]`)
+	archiveTestWriteFile(t, releases, `[{"version":"v1.0.0","package_version":{"baadbaan":"v1.0.0","technical":"v1.0.0","docker":"v1.0.0","toolbox":"v1.0.0","discovery":"v1.0.0"}},{"version":"v1.1.0","package_version":{"baadbaan":"v1.1.0","technical":"v1.0.0","docker":"v1.0.0","toolbox":"v1.0.0","discovery":"v1.0.0"}}]`)
 	out := filepath.Join(t.TempDir(), "patch.tar.gz")
 	manifest, err := CreatePatch(releases, repo, out)
 	if err != nil {
