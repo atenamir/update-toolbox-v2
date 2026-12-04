@@ -393,7 +393,15 @@ func TestEarlyValidationWritesSupportLog(t *testing.T) {
 		t.Skip("Linux support log fixture")
 	}
 	cfg := runtimeconfig.Default()
-	cfg.StateDir = t.TempDir()
+	state, err := os.MkdirTemp(".", ".early-log-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(state)
+	cfg.StateDir, err = filepath.Abs(state)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg.LogFile = filepath.Join(cfg.StateDir, "updatetoolbox.log")
 	if _, err := (Service{}).RunStagingUpdate(context.Background(), cfg, "unused"); err == nil {
 		t.Fatal("staging opt-in bypassed")
