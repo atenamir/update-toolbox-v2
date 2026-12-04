@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
@@ -43,11 +44,11 @@ func readSelfRelease(path string) (selfupdate.Release, error) {
 
 func newSelfUpdateCmd() *cobra.Command {
 	var configPath string
-	var offline, healthy bool
+	var offline, healthy, fromPrevious bool
 	root := &cobra.Command{Use: "self-update", Short: "Manage an offline signed Toolbox binary replacement"}
 	root.PersistentFlags().StringVar(&configPath, "config", "", "Trusted runtime configuration")
 	root.PersistentFlags().BoolVar(&offline, "ack-offline", false, "Confirm service is stopped and all other writers are fenced")
-	withLock := func(fn func(runtimeconfig.Config, string) error) (resultErr error) {
+	withLock := func(recovery bool, fn func(runtimeconfig.Config, string) error) (resultErr error) {
 		if !offline {
 			return errors.New("--ack-offline required")
 		}
@@ -81,10 +82,14 @@ func newSelfUpdateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return fn(cfg, filepath.Clean(target))
+		target, err = selfUpdateTarget(filepath.Clean(target), recovery, fromPrevious)
+		if err != nil {
+			return err
+		}
+		return fn(cfg, target)
 	}
 	root.AddCommand(&cobra.Command{Use: "install <manifest.json> <binary> <signature>", Args: cobra.ExactArgs(3), RunE: func(cmd *cobra.Command, args []string) error {
-		return withLock(func(cfg runtimeconfig.Config, target string) error {
+		return withLock(false, func(cfg runtimeconfig.Config, target string) error {
 			r, err := readSelfRelease(args[0])
 			if err != nil {
 				return err
@@ -100,14 +105,16 @@ func newSelfUpdateCmd() *cobra.Command {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(receipt)
 		})
 	}})
-	root.AddCommand(&cobra.Command{Use: "rollback", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		return withLock(func(_ runtimeconfig.Config, target string) error { return selfupdate.Rollback(cmd.Context(), target) })
-	}})
+	rollback := &cobra.Command{Use: "rollback", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		return withLock(true, func(_ runtimeconfig.Config, target string) error { return selfupdate.Rollback(cmd.Context(), target) })
+	}}
+	rollback.Flags().BoolVar(&fromPrevious, "from-previous", false, "Run recovery using the retained previous executable")
+	root.AddCommand(rollback)
 	finalize := &cobra.Command{Use: "finalize", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		if !healthy {
 			return errors.New("--ack-healthy required after independent service health check")
 		}
-		return withLock(func(_ runtimeconfig.Config, target string) error { return selfupdate.Finalize(cmd.Context(), target) })
+		return withLock(true, func(_ runtimeconfig.Config, target string) error { return selfupdate.Finalize(cmd.Context(), target) })
 	}}
 	finalize.Flags().BoolVar(&healthy, "ack-healthy", false, "Confirm installed service passed independent health verification")
 	root.AddCommand(finalize)
@@ -135,4 +142,19 @@ func newSelfUpdateCmd() *cobra.Command {
 		return errors.Join(err, f.Close())
 	}})
 	return root
+}
+
+// selfUpdateTarget never accepts an arbitrary installation path. Recovery
+// can run using the retained previous executable if the new one cannot start.
+func selfUpdateTarget(executable string, recovery, previous bool) (string, error) {
+	if previous {
+		if !recovery || !strings.HasSuffix(executable, ".previous") {
+			return "", errors.New("previous executable required for this recovery mode")
+		}
+		return strings.TrimSuffix(executable, ".previous"), nil
+	}
+	if strings.HasSuffix(executable, ".previous") {
+		return "", errors.New("use --from-previous for offline recovery")
+	}
+	return executable, nil
 }

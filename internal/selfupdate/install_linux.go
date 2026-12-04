@@ -211,10 +211,8 @@ func Install(ctx context.Context, target, candidate, installed, key string, r Re
 	if err != nil {
 		return result, err
 	}
-	for _, p := range []string{receiptPath(target), previousPath(target)} {
-		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
-			return result, errors.New("previous self-update requires reconciliation")
-		}
+	if err := CheckPending(target); err != nil {
+		return result, err
 	}
 	if err := probeVersion(ctx, target, r.From); err != nil {
 		return result, err

@@ -20,6 +20,7 @@ import (
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/organization"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/selfupdate"
 	"github.com/go-sql-driver/mysql"
 )
 
@@ -268,6 +269,9 @@ func RunOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID, actio
 			resultErr = errors.Join(resultErr, lock.Release())
 		}
 	}()
+	if err := selfupdate.CheckRunningBinary(); err != nil {
+		return p, err
+	}
 	if _, state, err := j.Load(); err == nil {
 		if state.Status != orchestrator.ExecutionSucceeded {
 			return p, errors.New("unresolved update blocks organization operations")

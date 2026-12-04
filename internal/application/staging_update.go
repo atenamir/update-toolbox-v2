@@ -12,6 +12,7 @@ import (
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/selfupdate"
 	"github.com/atenamir/update-toolbox-v2/internal/version"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
@@ -30,6 +31,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		return zero, errors.New("staging execution requires Linux and explicit operator opt-in")
 	}
 	if err := cfg.Validate(); err != nil {
+		return zero, err
+	}
+	if err := selfupdate.CheckRunningBinary(); err != nil {
 		return zero, err
 	}
 	if err := runtimeconfig.Compatible(cfg.Target, runtimeconfig.DetectHost()); err != nil {
@@ -263,6 +267,9 @@ func (r *stagingRunner) BindOperation(id string) error {
 
 func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) error {
 	if step.Action == orchestrator.ActionPreflight {
+		if err := selfupdate.CheckRunningBinary(); err != nil {
+			return err
+		}
 		current, err := r.service.preflightSnapshot(ctx, r.request, r.protectedPaths)
 		if err != nil {
 			return err
