@@ -22,6 +22,7 @@ Available operations include creating and verifying update packages.`,
 	patchCmd.AddCommand(newBundleSignCmd(), newBundleSignatureVerifyCmd(), newSigningKeyCmd())
 	patchCmd.AddCommand(newBundleTargetCheckCmd())
 	patchCmd.AddCommand(newBundlePreflightCmd())
+	patchCmd.AddCommand(newVendorCreateCmd(),newVendorExtractCmd())
 
 	return patchCmd
 }
