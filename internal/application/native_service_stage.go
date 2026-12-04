@@ -27,6 +27,9 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 	dir := filepath.Join(cfg.DurableBackupDir, r.operationID+"-"+component)
 	switch name {
 	case component + ".snapshot-backup":
+		if err := r.checkNativeWriterFence(ctx, component); err != nil {
+			return err
+		}
 		// Adapter captures application tree only; native Go captures SQL/storage.
 		if err := workflow.Run(ctx, plan, nil); err != nil {
 			return err
@@ -35,11 +38,14 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 		if err != nil {
 			return errors.Join(err, workflow.ErrExternalExecutionUncertain)
 		}
-		return nil
+		return r.checkNativeWriterFence(ctx, component)
 	case component + ".database-backup":
 		_, err := servicebackup.VerifyOperationSnapshot(dir, r.operationID, component, r.sources[component], service.DatabaseName)
 		return err
 	case component + ".rollback":
+		if err := r.checkNativeWriterFence(ctx, component); err != nil {
+			return err
+		}
 		if _, err := servicebackup.VerifyOperationSnapshot(dir, r.operationID, component, r.sources[component], service.DatabaseName); err != nil {
 			return err
 		}
@@ -63,6 +69,9 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 		}
 		if !found {
 			return fmt.Errorf("native rollback adapter for %q must consume verified storage", component)
+		}
+		if err := r.checkNativeWriterFence(ctx, component); err != nil {
+			return err
 		}
 		if err := servicebackup.RestoreDatabaseFromOperation(ctx, cfg, component, r.operationID, r.sources[component]); err != nil {
 			return err
@@ -90,6 +99,9 @@ func (r *stagingRunner) verifyCoordinatedNativeSnapshots(ctx context.Context) er
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if err := r.checkNativeWriterFence(ctx, component); err != nil {
+			return err
+		}
 		service, ok := cfg.Services[component]
 		if !ok || r.operationID == "" || r.sources[component] == "" {
 			return errors.New("operation-bound native inventory required")
@@ -102,6 +114,21 @@ func (r *stagingRunner) verifyCoordinatedNativeSnapshots(ctx context.Context) er
 		if manifest.DatabaseInventory == nil || manifest.DatabaseInventory.SchemaSHA256 == "" {
 			return fmt.Errorf("schema-bound native snapshot required for %q", component)
 		}
+	}
+	return nil
+}
+
+// A successful maintenance command does not prove that the external writer
+// actually stopped. Native execution requires a separately configured
+// deployment-specific, read-only fence probe. Failure is uncertain and
+// forbids automatic compensation or traffic release.
+func (r *stagingRunner) checkNativeWriterFence(ctx context.Context, component string) error {
+	plan, ok := r.commands[component+".writer-fence-check"]
+	if !ok {
+		return errors.Join(errors.New("native writer fence verification is not configured"), workflow.ErrExternalExecutionUncertain)
+	}
+	if err := workflow.Run(ctx, plan, nil); err != nil {
+		return errors.Join(fmt.Errorf("writer fence not established for %q: %w", component, err), workflow.ErrExternalExecutionUncertain)
 	}
 	return nil
 }

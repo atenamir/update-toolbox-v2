@@ -146,6 +146,9 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		for _, suffix := range []string{"maintenance-enter", "snapshot-backup", "internal-start", "health-check", "maintenance-exit", "rollback", "rollback-health-check"} {
 			names = append(names, component+"."+suffix)
 		}
+		if backupMode == "native" {
+			names = append(names, component+".writer-fence-check")
+		}
 		if willChange && component == "docker" {
 			names = append(names, "docker.docker-down-after-component-updates")
 		}
@@ -287,6 +290,9 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 	if (step.Action == orchestrator.ActionApply && step.Command != component+".maintenance-exit") || step.Action == orchestrator.ActionDockerDown {
 		if !r.mutationStarted {
 			if err := r.verifyCoordinatedNativeSnapshots(ctx); err != nil {
+				if errors.Is(err, workflow.ErrExternalExecutionUncertain) {
+					r.externalExecutionUncertain = true
+				}
 				return err
 			}
 		}

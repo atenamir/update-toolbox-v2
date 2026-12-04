@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -287,6 +288,7 @@ func TestNativeSnapshotBarrierPreventsMutationAndPartialCompensation(t *testing.
 	}
 	r.commands["baadbaan.database-migrate"] = plan("baadbaan.database-migrate", "/usr/bin/touch", marker)
 	r.commands["baadbaan.maintenance-enter"] = plan("baadbaan.maintenance-enter", "/bin/true")
+	r.commands["baadbaan.writer-fence-check"] = plan("baadbaan.writer-fence-check", "/bin/true")
 	r.commands["baadbaan.rollback"] = plan("baadbaan.rollback", "/usr/bin/touch", marker)
 	err := r.RunStep(context.Background(), orchestrator.Step{Component: "baadbaan", Action: orchestrator.ActionApply, Command: "baadbaan.database-migrate"})
 	if err == nil || r.mutationStarted {
@@ -301,5 +303,29 @@ func TestNativeSnapshotBarrierPreventsMutationAndPartialCompensation(t *testing.
 	}
 	if _, err := os.Stat(filepath.Join(dir, "recovery-traffic-release")); !os.IsNotExist(err) {
 		t.Fatal("traffic released despite missing snapshot")
+	}
+}
+
+func TestNativeBackupRequiresIndependentWriterFence(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux native writer fence")
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "snapshot-started")
+	cfg := runtimeconfig.Default()
+	cfg.Services = map[string]runtimeconfig.ServiceInventory{"baadbaan": {DatabaseName: "fixture"}}
+	r := stagingRunner{workspace: dir, operationID: "operation-fixture", nativeConfig: &cfg,
+		sources: map[string]string{"baadbaan": "1.0.0"}, commands: map[string]workflow.Plan{}}
+	r.commands["baadbaan.snapshot-backup"] = workflow.Plan{Component: "baadbaan", Steps: []workflow.Step{{Name: "baadbaan.snapshot-backup", Executable: "/usr/bin/touch", Args: []string{marker}, TimeoutSeconds: 5}}}
+	r.commands["baadbaan.writer-fence-check"] = workflow.Plan{Component: "baadbaan", Steps: []workflow.Step{{Name: "baadbaan.writer-fence-check", Executable: "/bin/false", TimeoutSeconds: 5}}}
+	err := r.RunStep(context.Background(), orchestrator.Step{Component: "baadbaan", Action: orchestrator.ActionBackup, Command: "baadbaan.snapshot-backup"})
+	if !errors.Is(err, workflow.ErrExternalExecutionUncertain) || !r.externalExecutionUncertain {
+		t.Fatalf("failed fence did not block automatic recovery: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("snapshot executed with an unverified writer fence")
+	}
+	if err := r.RecoverFailure(context.Background()); err == nil {
+		t.Fatal("unsafe compensation accepted")
 	}
 }

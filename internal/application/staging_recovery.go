@@ -68,7 +68,11 @@ func (r *stagingRunner) saveRecoveryPlan(id string) error {
 		}
 	}
 	for component := range r.sources {
-		for _, suffix := range []string{"maintenance-enter", "internal-start", "rollback-health-check", "maintenance-exit", "rollback"} {
+		suffixes := []string{"maintenance-enter", "internal-start", "rollback-health-check", "maintenance-exit", "rollback"}
+		if r.nativeConfig != nil && (component == "baadbaan" || component == "technical") {
+			suffixes = append(suffixes, "writer-fence-check")
+		}
+		for _, suffix := range suffixes {
 			name := component + "." + suffix
 			p.Commands[name] = r.commands[name]
 		}
