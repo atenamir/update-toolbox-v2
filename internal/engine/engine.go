@@ -116,7 +116,7 @@ func ExecuteVerifiedPlan(
 		if err != nil {
 			persistenceFailed = true
 		} else if observer, ok := runner.(ProgressObserver); ok && snapshot.Status != orchestrator.ExecutionSucceeded {
-			observer.ObserveProgress(Result{OperationID:id, State:snapshot})
+			observer.ObserveProgress(Result{OperationID: id, State: snapshot})
 		}
 		return err
 	}

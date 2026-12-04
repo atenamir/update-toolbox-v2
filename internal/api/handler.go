@@ -113,9 +113,9 @@ func NewHandlerWithMutationToken(service application.Service, token, mutationTok
 		}
 		if err != nil {
 			code, message := publicUpdateError(err)
-			w.Header().Set("Content-Type","application/json")
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnprocessableEntity)
-			_ = json.NewEncoder(w).Encode(map[string]string{"code":code,"error":message})
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "error": message})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -290,18 +290,18 @@ func writeStagingUpdateResponse(w http.ResponseWriter, result application.Stagin
 		})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(application.OperationRecord{OperationID:result.OperationID,State:result.State,Progress:result.State.Progress()})
+	_ = json.NewEncoder(w).Encode(application.OperationRecord{OperationID: result.OperationID, State: result.State, Progress: result.State.Progress()})
 }
 
-func publicUpdateError(err error) (string,string) {
+func publicUpdateError(err error) (string, string) {
 	switch {
-	case errors.Is(err,version.ErrSameVersion):
-		return "already_current","You are already using this version."
-	case errors.Is(err,version.ErrDowngrade):
-		return "downgrade_forbidden","Installing an older version is not allowed."
-	case errors.Is(err,version.ErrInstalledMismatch):
-		return "source_version_mismatch","The patch does not match the installed version."
+	case errors.Is(err, version.ErrSameVersion):
+		return "already_current", "You are already using this version."
+	case errors.Is(err, version.ErrDowngrade):
+		return "downgrade_forbidden", "Installing an older version is not allowed."
+	case errors.Is(err, version.ErrInstalledMismatch):
+		return "source_version_mismatch", "The patch does not match the installed version."
 	default:
-		return "update_rejected","Update rejected or failed; inspect operation state."
+		return "update_rejected", "Update rejected or failed; inspect operation state."
 	}
 }

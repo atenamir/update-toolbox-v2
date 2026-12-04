@@ -31,15 +31,15 @@ func newStagingUpdateCmd() *cobra.Command {
 			service := application.Service{}
 			render := func(result engine.Result) {
 				p := result.State.Progress()
-				filled := p.Percent*30/100
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "[%s%s] %3d%% %s %s\n", strings.Repeat("#",filled), strings.Repeat("-",30-filled), p.Percent,p.Status,p.CurrentStage)
+				filled := p.Percent * 30 / 100
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "[%s%s] %3d%% %s %s\n", strings.Repeat("#", filled), strings.Repeat("-", 30-filled), p.Percent, p.Status, p.CurrentStage)
 			}
 			if showProgress {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "[------------------------------]   0% preflight")
-				service.Progress=render
+				service.Progress = render
 			}
 			result, err := service.RunStagingUpdate(cmd.Context(), cfg, args[0])
-			if showProgress && err==nil {
+			if showProgress && err == nil {
 				render(result.Result)
 			}
 			if result.OperationID != "" {

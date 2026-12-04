@@ -11,7 +11,7 @@ import (
 type OperationRecord struct {
 	OperationID string                         `json:"operation_id"`
 	State       orchestrator.ExecutionSnapshot `json:"state"`
-	Progress    orchestrator.Progress `json:"progress"`
+	Progress    orchestrator.Progress          `json:"progress"`
 }
 
 // CurrentOperation lets both CLI and HTTP read the same durable journal.
@@ -28,7 +28,7 @@ func CurrentOperation(cfg runtimeconfig.Config) (OperationRecord, error) {
 	if err != nil {
 		return OperationRecord{}, err
 	}
-	return OperationRecord{OperationID: id, State: state, Progress:state.Progress()}, nil
+	return OperationRecord{OperationID: id, State: state, Progress: state.Progress()}, nil
 }
 
 func CompletedOperation(cfg runtimeconfig.Config, id string) (OperationRecord, error) {
@@ -43,5 +43,5 @@ func CompletedOperation(cfg runtimeconfig.Config, id string) (OperationRecord, e
 	if err != nil {
 		return OperationRecord{}, err
 	}
-	return OperationRecord{OperationID: id, State: state, Progress:state.Progress()}, nil
+	return OperationRecord{OperationID: id, State: state, Progress: state.Progress()}, nil
 }

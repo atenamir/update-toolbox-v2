@@ -35,7 +35,7 @@ func applyCommandEnvironment(c *Config) error {
 		return err
 	}
 	for _, entry := range []struct {
-		name string
+		name  string
 		value *bool
 	}{
 		{"TOOLBOX_STAGING_EXECUTION", &c.StagingExecution},
