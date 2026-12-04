@@ -1,0 +1,43 @@
+name: Linux family compatibility smoke
+
+on:
+  push:
+    branches:
+      - feature/runtime-config-platform-foundation
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-family-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - family: debian
+            image: debian:12-slim
+          - family: rhel
+            image: rockylinux:9
+          - family: alpine
+            image: alpine:3.22
+          - family: suse
+            image: opensuse/leap:16.0
+          - family: arch
+            image: archlinux:base
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Native amd64 binary and portable patch round trip
+        run: bash scripts/test-linux-family.sh "${{ matrix.image }}" "${{ matrix.family }}"
+      - name: Build Linux arm64 binary
+        if: matrix.family == 'debian'
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/toolbox-arm64" .
