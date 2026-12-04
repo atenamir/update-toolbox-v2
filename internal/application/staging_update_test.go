@@ -272,24 +272,34 @@ func TestCompensationStopsAfterFailedRestore(t *testing.T) {
 }
 
 func TestNativeSnapshotBarrierPreventsMutationAndPartialCompensation(t *testing.T) {
-	if runtime.GOOS != "linux" { t.Skip("Linux native snapshot barrier") }
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux native snapshot barrier")
+	}
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "mutation")
 	cfg := runtimeconfig.Default()
 	cfg.DurableBackupDir = dir
-	cfg.Services = map[string]runtimeconfig.ServiceInventory{"baadbaan":{DatabaseName:"fixture"}}
-	r := stagingRunner{workspace:dir, operationID:"operation-fixture", nativeConfig:&cfg,
-		entered:[]string{"baadbaan"}, backedUp:[]string{"baadbaan"}, sources:map[string]string{"baadbaan":"1.0.0"}, commands:map[string]workflow.Plan{}}
+	cfg.Services = map[string]runtimeconfig.ServiceInventory{"baadbaan": {DatabaseName: "fixture"}}
+	r := stagingRunner{workspace: dir, operationID: "operation-fixture", nativeConfig: &cfg,
+		entered: []string{"baadbaan"}, backedUp: []string{"baadbaan"}, sources: map[string]string{"baadbaan": "1.0.0"}, commands: map[string]workflow.Plan{}}
 	plan := func(name, executable string, args ...string) workflow.Plan {
-		return workflow.Plan{Component:"baadbaan",Steps:[]workflow.Step{{Name:name,Executable:executable,Args:args,TimeoutSeconds:5}}}
+		return workflow.Plan{Component: "baadbaan", Steps: []workflow.Step{{Name: name, Executable: executable, Args: args, TimeoutSeconds: 5}}}
 	}
-	r.commands["baadbaan.database-migrate"] = plan("baadbaan.database-migrate","/usr/bin/touch",marker)
-	r.commands["baadbaan.maintenance-enter"] = plan("baadbaan.maintenance-enter","/bin/true")
-	r.commands["baadbaan.rollback"] = plan("baadbaan.rollback","/usr/bin/touch",marker)
-	err := r.RunStep(context.Background(),orchestrator.Step{Component:"baadbaan",Action:orchestrator.ActionApply,Command:"baadbaan.database-migrate"})
-	if err == nil || r.mutationStarted { t.Fatal("missing snapshot allowed mutation") }
+	r.commands["baadbaan.database-migrate"] = plan("baadbaan.database-migrate", "/usr/bin/touch", marker)
+	r.commands["baadbaan.maintenance-enter"] = plan("baadbaan.maintenance-enter", "/bin/true")
+	r.commands["baadbaan.rollback"] = plan("baadbaan.rollback", "/usr/bin/touch", marker)
+	err := r.RunStep(context.Background(), orchestrator.Step{Component: "baadbaan", Action: orchestrator.ActionApply, Command: "baadbaan.database-migrate"})
+	if err == nil || r.mutationStarted {
+		t.Fatal("missing snapshot allowed mutation")
+	}
 	r.mutationStarted = true
-	if err := r.RecoverFailure(context.Background()); err == nil { t.Fatal("missing snapshot allowed compensation") }
-	if _, err := os.Stat(marker); !os.IsNotExist(err) { t.Fatal("unsafe mutation or restore executed") }
-	if _, err := os.Stat(filepath.Join(dir,"recovery-traffic-release")); !os.IsNotExist(err) { t.Fatal("traffic released despite missing snapshot") }
+	if err := r.RecoverFailure(context.Background()); err == nil {
+		t.Fatal("missing snapshot allowed compensation")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("unsafe mutation or restore executed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "recovery-traffic-release")); !os.IsNotExist(err) {
+		t.Fatal("traffic released despite missing snapshot")
+	}
 }
