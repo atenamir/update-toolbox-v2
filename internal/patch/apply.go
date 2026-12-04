@@ -70,10 +70,7 @@ func ApplyPatchToCopy(
 
 	updatedDir := filepath.Join(workDir, "installation")
 
-	if err := os.CopyFS(
-		updatedDir,
-		os.DirFS(installDir),
-	); err != nil {
+	if err := copyInstallationSnapshot(installDir, updatedDir); err != nil {
 		return "", "", fmt.Errorf("copy installation: %w", err)
 	}
 
@@ -97,7 +94,7 @@ func ApplyPatchToCopy(
 	}
 
 	//================== Back up old files before applying changes =====================
-	backupDir, err := CreateBackup(manifest, installDir)
+	backupDir, err := CreateBackup(manifest, updatedDir)
 	if err != nil {
 		return "", "", fmt.Errorf("create backup: %w", err)
 	}

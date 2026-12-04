@@ -99,7 +99,7 @@ func snapshotBackup(backupDir string) (string, error) {
 			_ = input.Close()
 			return err
 		}
-		if !opened.Mode().IsRegular() || opened.Size() != info.Size() {
+		if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() != info.Size() {
 			_ = input.Close()
 			return fmt.Errorf("backup entry changed during snapshot: %q", relative)
 		}

@@ -43,13 +43,20 @@ func backupFileDigest(root *os.Root, name string) (string, int64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	if !opened.Mode().IsRegular() {
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() != info.Size() {
 		return "", 0, fmt.Errorf("%q is not a regular opened file", name)
 	}
 	h := sha256.New()
-	size, err := io.Copy(h, f)
+	if opened.Size() < 0 || opened.Size() > maxBackupSnapshotBytes {
+		return "", 0, fmt.Errorf("backup file exceeds size limit")
+	}
+	size, err := io.CopyN(h, f, opened.Size())
 	if err != nil {
 		return "", 0, err
+	}
+	var extra [1]byte
+	if n, err := f.Read(extra[:]); n != 0 || err != io.EOF {
+		return "", 0, fmt.Errorf("backup file changed during hashing")
 	}
 	return hex.EncodeToString(h.Sum(nil)), size, nil
 }
@@ -143,7 +150,7 @@ func readBackupRegularFile(root *os.Root, name string, limit int64) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(data)) > limit {
+	if int64(len(data)) > limit || int64(len(data)) != opened.Size() {
 		return nil, fmt.Errorf("%q exceeds size limit", name)
 	}
 	return data, nil

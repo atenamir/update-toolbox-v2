@@ -21,7 +21,8 @@ func protectedPatchPath(name string) bool {
 		"bootstrap/cache/packages.php",
 		"bootstrap/cache/services.php",
 	} {
-		if normalized == suffix || strings.HasSuffix(normalized, "/"+suffix) {
+		if normalized == suffix || strings.HasSuffix(normalized, "/"+suffix) ||
+			strings.HasPrefix(normalized, suffix+"/") || strings.Contains(normalized, "/"+suffix+"/") {
 			return true
 		}
 	}

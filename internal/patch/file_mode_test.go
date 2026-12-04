@@ -29,6 +29,7 @@ func TestExecutableModesApplyAndRecover(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "version.txt"), []byte("1.0.0"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	write(".env", 0600)
 	write("enable.sh", 0640)
 	write("disable.sh", 0755)
 	write("deleted.sh", 0750)
@@ -86,6 +87,7 @@ func TestExecutableModesApplyAndRecover(t *testing.T) {
 			t.Errorf("%s: got %o, want %o", name, info.Mode().Perm(), mode)
 		}
 	}
+	check(updated, ".env", 0600)
 	check(updated, "added.sh", 0755)
 	check(updated, "enable.sh", 0755)
 	check(updated, "disable.sh", 0644)
@@ -94,6 +96,7 @@ func TestExecutableModesApplyAndRecover(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(filepath.Dir(recovered))
+	check(recovered, ".env", 0600)
 	check(recovered, "enable.sh", 0640)
 	check(recovered, "disable.sh", 0755)
 	check(recovered, "deleted.sh", 0750)

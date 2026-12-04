@@ -111,7 +111,7 @@ func RecoverPatchToCopy(
 	}()
 
 	recoveredDir := filepath.Join(workDir, "installation")
-	if err := os.CopyFS(recoveredDir, os.DirFS(installDir)); err != nil {
+	if err := copyInstallationSnapshot(installDir, recoveredDir); err != nil {
 		return "", fmt.Errorf("copy installation: %w", err)
 	}
 
