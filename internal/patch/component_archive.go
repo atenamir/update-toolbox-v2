@@ -74,10 +74,10 @@ func buildComponentArchive(plan ComponentRepositoryPlan, outputPath string, targ
 
 	manifest := PatchManifest{
 		FormatVersion: 2,
-		FromVersion: plan.FromTag,
-		ToVersion:   plan.ToTag,
-		Files:       make([]PatchFile, 0, len(changes)),
-		Target:      target,
+		FromVersion:   plan.FromTag,
+		ToVersion:     plan.ToTag,
+		Files:         make([]PatchFile, 0, len(changes)),
+		Target:        target,
 	}
 
 	blobs := make(map[string]componentBlob)

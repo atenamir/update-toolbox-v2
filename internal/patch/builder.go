@@ -11,20 +11,20 @@ import (
 )
 
 type PatchManifest struct {
-	FormatVersion int `json:"format_version,omitempty"`
-	FromVersion string                `json:"from_version"`
-	ToVersion   string                `json:"to_version"`
-	Files       []PatchFile           `json:"files"`
-	Target      *runtimeconfig.Target `json:"target,omitempty"`
+	FormatVersion int                   `json:"format_version,omitempty"`
+	FromVersion   string                `json:"from_version"`
+	ToVersion     string                `json:"to_version"`
+	Files         []PatchFile           `json:"files"`
+	Target        *runtimeconfig.Target `json:"target,omitempty"`
 }
 
 type PatchFile struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
-	SHA256 string `json:"sha256,omitempty"`
-	Mode   uint32 `json:"mode,omitempty"`
+	Path         string `json:"path"`
+	Status       string `json:"status"`
+	SHA256       string `json:"sha256,omitempty"`
+	Mode         uint32 `json:"mode,omitempty"`
 	SourceSHA256 string `json:"source_sha256,omitempty"`
-	SourceMode uint32 `json:"source_mode,omitempty"`
+	SourceMode   uint32 `json:"source_mode,omitempty"`
 }
 
 // BuildPatchManifest creates a list of changed files.
