@@ -40,10 +40,48 @@ PHP
 app composer config repositories.fixture path ../local-package
 app env COMPOSER_MIRROR_PATH_REPOS=1 composer require fixture/probe:1.0.0 --no-scripts --no-plugins --no-interaction --update-no-dev
 cp "$LARAVEL_FIXTURE_ROOT/app/composer.lock" "$LARAVEL_FIXTURE_ROOT/source.lock"
+source_tree="$LARAVEL_FIXTURE_ROOT/prepared-source"
+repo="$LARAVEL_FIXTURE_ROOT/release-repo"
+mkdir "$source_tree" "$repo"
+cp "$LARAVEL_FIXTURE_ROOT/app/composer.json" "$LARAVEL_FIXTURE_ROOT/app/composer.lock" "$source_tree/"
+cp -R "$LARAVEL_FIXTURE_ROOT/app/vendor" "$source_tree/vendor"
+printf 'v1.0.0\\n' > "$source_tree/version.txt"
+cp "$source_tree/composer.json" "$source_tree/composer.lock" "$repo/"
+git -C "$repo" init -q
+git -C "$repo" config user.name Fixture
+git -C "$repo" config user.email fixture@example.invalid
+git -C "$repo" add .
+git -C "$repo" commit -qm source
+git -C "$repo" tag v1.0.0
 sed -i 's/1\.0\.0/1.1.0/g' "$LARAVEL_FIXTURE_ROOT/local-package/composer.json" "$LARAVEL_FIXTURE_ROOT/local-package/src/Version.php"
 app env COMPOSER_MIRROR_PATH_REPOS=1 composer require fixture/probe:1.1.0 --no-scripts --no-plugins --no-interaction --update-no-dev
 public="$("$binary" patch signing-key-create "$LARAVEL_FIXTURE_ROOT/seed")"
 "$binary" patch vendor-create "$LARAVEL_FIXTURE_ROOT/source.lock" "$LARAVEL_FIXTURE_ROOT/app" "$LARAVEL_FIXTURE_ROOT/vendor-artifact" --key "$LARAVEL_FIXTURE_ROOT/seed"
+cp "$LARAVEL_FIXTURE_ROOT/app/composer.json" "$LARAVEL_FIXTURE_ROOT/app/composer.lock" "$repo/"
+git -C "$repo" add .
+git -C "$repo" commit -qm target
+git -C "$repo" tag v1.1.0
+printf '{"target":{"os":"linux","arch":"amd64","family":"debian"},"bundle_public_key":"%s","require_bundle_signature":true}\n' "$public" > "$LARAVEL_FIXTURE_ROOT/runtime.json"
+cat > "$LARAVEL_FIXTURE_ROOT/releases.json" <<'JSON'
+[{"version":"1.0","package_version":{"baadbaan":"v1.0.0","technical":"1","docker":"1","toolbox":"1","discovery":"1"}},{"version":"1.1","package_version":{"baadbaan":"v1.1.0","technical":"1","docker":"1","toolbox":"1","discovery":"1"}}]
+JSON
+bundle="$LARAVEL_FIXTURE_ROOT/with-vendor.tar.gz"
+"$binary" patch bundle-create "$LARAVEL_FIXTURE_ROOT/releases.json" --config "$LARAVEL_FIXTURE_ROOT/runtime.json" --repo-baadbaan "$repo" --vendor-source-baadbaan "$source_tree" --vendor-baadbaan "$LARAVEL_FIXTURE_ROOT/vendor-artifact" --output "$bundle"
+"$binary" patch bundle-sign "$bundle" --key "$LARAVEL_FIXTURE_ROOT/seed"
+"$binary" patch bundle-signature-verify "$bundle" --public-key "$public"
+tar -xOzf "$bundle" components/baadbaan.tar.gz > "$LARAVEL_FIXTURE_ROOT/component.tar.gz"
+result="$("$binary" patch apply "$LARAVEL_FIXTURE_ROOT/component.tar.gz" "$source_tree")"
+updated="$(printf '%s\n' "$result" | sed -n 's/^Updated installation: //p')"
+backup="$(printf '%s\n' "$result" | sed -n 's/^Backup: //p')"
+test -d "$updated"
+test -d "$backup"
+docker run --rm --network none -v "$updated:/app:ro" -w /app "$LARAVEL_FIXTURE_IMAGE" php -r 'require "vendor/autoload.php"; exit(\Fixture\Probe\Version::value() === "1.1.0" ? 0 : 1);'
+recovery="$("$binary" patch recover "$updated" "$backup")"
+restored="$(printf '%s\n' "$recovery" | sed -n 's/^Recovered installation: //p')"
+test -d "$restored"
+docker run --rm --network none -v "$restored:/app:ro" -w /app "$LARAVEL_FIXTURE_IMAGE" php -r 'require "vendor/autoload.php"; exit(\Fixture\Probe\Version::value() === "1.0.0" ? 0 : 1);'
+rm -rf "$(dirname "$updated")" "$(dirname "$restored")" "$backup"
+echo 'PASS: signed component bundle applies and recovers actual Composer dependency offline'
 rm "$LARAVEL_FIXTURE_ROOT/seed"
 verified="$("$binary" patch vendor-extract "$LARAVEL_FIXTURE_ROOT/vendor-artifact" "$LARAVEL_FIXTURE_ROOT/source.lock" --public-key "$public")"
 # Artifact extraction is a separate private tree; no live application mutation.
