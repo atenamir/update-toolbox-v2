@@ -157,16 +157,16 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 }
 
 type stagingRunner struct {
-	service         Service
-	request         PreflightRequest
-	digest          string
-	commands        map[string]workflow.Plan
-	targets         map[string]string
-	sources         map[string]string
-	workspace       string
-	entered         []string
-	backedUp        []string
-	mutationStarted bool
+	service               Service
+	request               PreflightRequest
+	digest                string
+	commands              map[string]workflow.Plan
+	targets               map[string]string
+	sources               map[string]string
+	workspace             string
+	entered               []string
+	backedUp              []string
+	mutationStarted       bool
 	trafficReleaseStarted bool
 }
 
