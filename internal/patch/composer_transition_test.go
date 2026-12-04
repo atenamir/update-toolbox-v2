@@ -131,7 +131,7 @@ func TestComposerTransitionCannotCrossComponentOrProtectedBoundary(t *testing.T)
 	m := PatchManifest{
 		FormatVersion: 2, FromVersion: "1.0", ToVersion: "1.1",
 		Composer: &ComposerTransition{SourceTreeSHA256: oldHash, TargetTreeSHA256: newHash},
-		Files: []PatchFile{{Path: "composer.lock", Status: "M", SourceSHA256: oldHash, SHA256: newHash, SourceMode: 0644, Mode: 0644}},
+		Files:    []PatchFile{{Path: "composer.lock", Status: "M", SourceSHA256: oldHash, SHA256: newHash, SourceMode: 0644, Mode: 0644}},
 	}
 	part := BundleComponent{Name: "docker", FromVersion: m.FromVersion, ToVersion: m.ToVersion}
 	if err := validateNestedPatchIdentity(nil, part, m, nil); err == nil {
