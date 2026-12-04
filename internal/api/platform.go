@@ -104,6 +104,11 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 			http.Error(w, "bundle or signature outside approved inventory", http.StatusUnprocessableEntity)
 			return
 		}
+		if err := host.Err(); err != nil {
+			cleanup()
+			http.Error(w, "server shutting down", http.StatusServiceUnavailable)
+			return
+		}
 		p := application.PlatformReceipt{Filename: name, Status: "queued"}
 		if err := application.SavePlatformReceipt(cfg, p); err != nil {
 			cleanup()
@@ -199,6 +204,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 			OperationID  string `json:"operation_id,omitempty"`
 			Code         string `json:"code,omitempty"`
 			PercentValue int    `json:"percent_value"`
-		}{p.Status == "succeeded", p.Status == "failed", p.Message, strconv.Itoa(p.Progress.Percent), p.Status, p.OperationID, p.Code, p.Progress.Percent})
+			CurrentStage string `json:"current_stage,omitempty"`
+		}{p.Status == "succeeded", p.Status == "failed", p.Message, strconv.Itoa(p.Progress.Percent), p.Status, p.OperationID, p.Code, p.Progress.Percent, p.Progress.CurrentStage})
 	})
 }

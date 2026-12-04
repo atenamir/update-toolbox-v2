@@ -22,10 +22,13 @@ func newCreateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var manifest patch.PatchManifest
 			var err error
-			if configPath != "" || os.Getenv("TOOLBOX_CONFIG") != "" {
+			if configPath != "" || os.Getenv("TOOLBOX_CONFIG") != "" || os.Getenv("TOOLBOX_TARGET_OS") != "" || os.Getenv("TOOLBOX_TARGET_ARCH") != "" {
 				cfg, loadErr := runtimeconfig.Load(configPath)
 				if loadErr != nil {
 					return loadErr
+				}
+				if cfg.Target.OS != "linux" {
+					return fmt.Errorf("customer patches require an explicit Linux target")
 				}
 				manifest, err = patch.CreatePatchWithConfigContext(cmd.Context(), args[0], repoPath, outputPath, cfg)
 			} else {

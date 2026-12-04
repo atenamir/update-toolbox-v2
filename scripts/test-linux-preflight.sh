@@ -170,7 +170,7 @@ status="$(curl --silent --show-error --output "$workdir/rejected.json" \
   -X POST "http://127.0.0.1:$port/v1/preflight" \
   -H "Authorization: Bearer $TOOLBOX_API_TOKEN" \
   -H 'Content-Type: application/json' --data-binary "@$workdir/request.json")"
-if [[ "$status" != 422 ]]; then
+if [[ "$status" != 422 ]] || ! grep -q '"code":"already_current"' "$workdir/rejected.json"; then
   cat "$workdir/rejected.json" >&2
   echo "Expected HTTP 422 for incompatible installed version, got $status" >&2
   exit 1
