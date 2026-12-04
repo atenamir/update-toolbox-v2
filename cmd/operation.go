@@ -89,17 +89,21 @@ func newOperationCmd() *cobra.Command {
 	root.AddCommand(reconcile)
 	var forwardConfirmed bool
 	forward := &cobra.Command{
-		Use: "reconcile-forward <operation-id>",
+		Use:   "reconcile-forward <operation-id>",
 		Short: "Archive an interrupted verified release after independent public health checks",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command,args []string) error {
-			if !forwardConfirmed { return errors.New("--ack-forward required: independently finish release and verify writer safety") }
-			cfg,err:=runtimeconfig.Load(configPath)
-			if err!=nil { return err }
-			return application.ReconcileForwardStaging(cmd.Context(),cfg,args[0])
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !forwardConfirmed {
+				return errors.New("--ack-forward required: independently finish release and verify writer safety")
+			}
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
+				return err
+			}
+			return application.ReconcileForwardStaging(cmd.Context(), cfg, args[0])
 		},
 	}
-	forward.Flags().BoolVar(&forwardConfirmed,"ack-forward",false,"Confirm external processes and forward release have been independently reconciled")
+	forward.Flags().BoolVar(&forwardConfirmed, "ack-forward", false, "Confirm external processes and forward release have been independently reconciled")
 	root.AddCommand(forward)
 	var offline bool
 	unlock := &cobra.Command{

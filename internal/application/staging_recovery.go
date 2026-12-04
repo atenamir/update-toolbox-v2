@@ -25,7 +25,7 @@ type recoveryPlan struct {
 	OperationID string                   `json:"operation_id"`
 	Versions    map[string]string        `json:"version_files"`
 	Sources     map[string]string        `json:"source_versions"`
-	Targets map[string]string `json:"target_versions,omitempty"`
+	Targets     map[string]string        `json:"target_versions,omitempty"`
 	Commands    map[string]workflow.Plan `json:"commands"`
 }
 
@@ -55,7 +55,7 @@ func writeRecoveryFile(dir, name string, data []byte) error {
 
 func (r *stagingRunner) saveRecoveryPlan(id string) error {
 	p := recoveryPlan{OperationID: id, Versions: r.request.VersionFiles,
-		Sources: r.sources, Targets:r.targets, Commands: map[string]workflow.Plan{}}
+		Sources: r.sources, Targets: r.targets, Commands: map[string]workflow.Plan{}}
 	for component := range r.sources {
 		for _, suffix := range []string{"maintenance-enter", "internal-start", "rollback-health-check", "maintenance-exit", "rollback"} {
 			name := component + "." + suffix
