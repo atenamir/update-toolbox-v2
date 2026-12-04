@@ -52,9 +52,6 @@ func BuildMultiComponentPackageWithConfig(releases []Manifest, repos map[string]
 }
 
 func BuildMultiComponentPackageWithConfigContext(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, cfg runtimeconfig.Config) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
 	return BuildMultiComponentPackageWithVendorConfigContext(ctx, releases, repos, outputPath, cfg, nil)
 }
 
@@ -383,16 +380,7 @@ func VerifyMultiComponentPackageContext(ctx context.Context, path string, protec
 			if err != nil {
 				return fmt.Errorf("invalid nested patch for %q: %w", component.Name, err)
 			}
-			if err := ValidateProtectedManifest(inner, protected[component.Name]); err != nil {
-				return fmt.Errorf("component %q: %w", component.Name, err)
-			}
-			if inner.FromVersion != component.FromVersion || inner.ToVersion != component.ToVersion {
-				return fmt.Errorf("nested patch version mismatch for %q", component.Name)
-			}
-			if !bundleAndComponentTargetEqual(manifest.Target, inner.Target) {
-				return fmt.Errorf("nested patch target mismatch for %q", component.Name)
-			}
-			return nil
+			return validateNestedPatchIdentity(manifest.Target, component, inner, protected[component.Name])
 		}()
 		if verifyErr != nil {
 			return verifyErr
@@ -406,6 +394,27 @@ func VerifyMultiComponentPackageContext(ctx context.Context, path string, protec
 	}
 	if err := stream.finish(); err != nil {
 		return fmt.Errorf("invalid gzip trailer: %w", err)
+	}
+	return nil
+}
+
+func validateNestedPatchIdentity(target *runtimeconfig.Target, component BundleComponent, inner PatchManifest, protected []string) error {
+	if err := ValidateProtectedManifest(inner, protected); err != nil {
+		return fmt.Errorf("component %q: %w", component.Name, err)
+	}
+	if inner.FromVersion != component.FromVersion || inner.ToVersion != component.ToVersion {
+		return fmt.Errorf("nested patch version mismatch for %q", component.Name)
+	}
+	if !bundleAndComponentTargetEqual(target, inner.Target) {
+		return fmt.Errorf("nested patch target mismatch for %q", component.Name)
+	}
+	if inner.Composer != nil {
+		if component.Name != "baadbaan" && component.Name != "technical" {
+			return fmt.Errorf("unexpected Composer transition for component %q", component.Name)
+		}
+		if configuredProtectedPath("composer.json", protected) || configuredProtectedPath("composer.lock", protected) || configuredProtectedPath("vendor", protected) {
+			return fmt.Errorf("Composer transition intersects protected deployment paths")
+		}
 	}
 	return nil
 }

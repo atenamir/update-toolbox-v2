@@ -124,3 +124,24 @@ func TestSignedVendorBundleApplyAndRecover(t *testing.T) {
 		t.Fatal("added dependency file survived rollback")
 	}
 }
+
+func TestComposerTransitionCannotCrossComponentOrProtectedBoundary(t *testing.T) {
+	oldHash := CalculateSHA256([]byte("old"))
+	newHash := CalculateSHA256([]byte("new"))
+	m := PatchManifest{
+		FormatVersion: 2, FromVersion: "1.0", ToVersion: "1.1",
+		Composer: &ComposerTransition{SourceTreeSHA256: oldHash, TargetTreeSHA256: newHash},
+		Files: []PatchFile{{Path: "composer.lock", Status: "M", SourceSHA256: oldHash, SHA256: newHash, SourceMode: 0644, Mode: 0644}},
+	}
+	part := BundleComponent{Name: "docker", FromVersion: m.FromVersion, ToVersion: m.ToVersion}
+	if err := validateNestedPatchIdentity(nil, part, m, nil); err == nil {
+		t.Fatal("Composer transition in Docker component accepted")
+	}
+	part.Name = "baadbaan"
+	if err := validateNestedPatchIdentity(nil, part, m, []string{"vendor/private"}); err == nil {
+		t.Fatal("Composer transition overlapping protected vendor subtree accepted")
+	}
+	if err := validateNestedPatchIdentity(nil, part, m, nil); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -264,18 +264,8 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context, bundlePath
 			)
 		}
 
-		if err := ValidateProtectedManifest(inner, protected[component.Name]); err != nil {
-			return empty, fmt.Errorf("component %q: %w", component.Name, err)
-		}
-		if !bundleAndComponentTargetEqual(manifest.Target, inner.Target) {
-			return empty, fmt.Errorf("component target differs from bundle for %q", component.Name)
-		}
-		if inner.FromVersion != component.FromVersion ||
-			inner.ToVersion != component.ToVersion {
-			return empty, fmt.Errorf(
-				"component version mismatch: %q",
-				component.Name,
-			)
+		if err := validateNestedPatchIdentity(manifest.Target, component, inner, protected[component.Name]); err != nil {
+			return empty, err
 		}
 	}
 
