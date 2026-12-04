@@ -2,6 +2,9 @@ package patch
 
 import (
 	"fmt"
+	"os/exec"
+	"strings"
+
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
@@ -50,55 +53,27 @@ func createPatchForTarget(manifestPath, repoPath, outputPath string, target *run
 		)
 	}
 
-	// 3. Find changed files.
-	changedFiles, err := GetChangedFiles(
-		repoPath,
-		from.Version,
-		to.Version,
-	)
+	// Resolve once, then use the same pinned commits for diff, source and
+	// target hashes, and archive publication as the multi-component path.
+	fromCommit, err := ResolveTag(repoPath, from.Version)
 	if err != nil {
-		return PatchManifest{}, fmt.Errorf(
-			"get changed files: %w", err,
-		)
+		return PatchManifest{}, err
 	}
-
-	// Never read protected customer configuration into a generated patch.
-	filtered := changedFiles[:0]
-	for _, file := range changedFiles {
-		if !configuredProtectedPath(file.Path, extra) {
-			filtered = append(filtered, file)
-		}
-	}
-	changedFiles = filtered
-
-	// 4. Build the manifest with SHA-256 hashes.
-	patchManifest, err := BuildPatchManifestWithHashes(
-		repoPath,
-		from.Version,
-		to.Version,
-		changedFiles,
-	)
+	toCommit, err := ResolveTag(repoPath, to.Version)
 	if err != nil {
-		return PatchManifest{}, fmt.Errorf(
-			"build patch manifest: %w", err,
-		)
+		return PatchManifest{}, err
 	}
-
-	if target != nil {
-		selected := *target
-		patchManifest.Target = &selected
+	if fromCommit == toCommit {
+		return PatchManifest{}, fmt.Errorf("source and target commits are identical")
 	}
-
-	// 5. Create and verify the archive safely.
-	if err := CreatePatchArchiveSafe(
-		patchManifest,
-		repoPath,
-		outputPath,
-	); err != nil {
-		return PatchManifest{}, fmt.Errorf(
-			"create patch archive: %w", err,
-		)
+	ancestry := exec.Command("git", "merge-base", "--is-ancestor", fromCommit, toCommit)
+	ancestry.Dir = repoPath
+	if output, err := ancestry.CombinedOutput(); err != nil {
+		return PatchManifest{}, fmt.Errorf("target is not a proven descendant of source: %s: %w", strings.TrimSpace(string(output)), err)
 	}
-
-	return patchManifest, nil
+	return buildComponentArchiveManifest(ComponentRepositoryPlan{
+		Name: "standalone", RepoPath: repoPath,
+		FromTag: from.Version, ToTag: to.Version,
+		FromCommit: fromCommit, ToCommit: toCommit,
+	}, outputPath, target, extra)
 }

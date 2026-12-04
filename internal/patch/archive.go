@@ -2,9 +2,8 @@ package patch
 
 import (
 	"archive/tar"
-	"compress/gzip"
-	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"strings"
@@ -141,99 +140,55 @@ func CreatePatchArchive(
 		return fmt.Errorf("validate patch manifest: %w", err)
 	}
 
-	// Read and verify all files before opening the output.
-	type archiveFile struct {
-		name string
-		data []byte
-		mode int64
-	}
-
-	files := make([]archiveFile, 0, len(manifest.Files))
-
+	// The low-level lab writer also uses bounded streaming. Resolve the
+	// target once and pin every blob before opening the output.
+	blobs := make(map[string]componentBlob, len(manifest.Files))
+	var commit string
+	var total int64
 	for _, changed := range manifest.Files {
 		if changed.Status == "D" {
 			continue
 		}
-
-		data, readErr := GetFileAtTag(
-			repoPath,
-			manifest.ToVersion,
-			changed.Path,
-		)
-		if readErr != nil {
-			return fmt.Errorf(
-				"read target file %q: %w",
-				changed.Path,
-				readErr,
-			)
+		if commit == "" {
+			commit, err = ResolveTag(repoPath, manifest.ToVersion)
+			if err != nil {
+				return err
+			}
 		}
-
-		actualHash := CalculateSHA256(data)
-		if actualHash != changed.SHA256 {
-			return fmt.Errorf(
-				"SHA256 mismatch for %q",
-				changed.Path,
-			)
+		blob, err := inspectComponentBlob(repoPath, commit, changed.Path)
+		if err != nil {
+			return err
 		}
-
-		files = append(files, archiveFile{
-			name: "files/" + changed.Path,
-			data: data,
-			mode: int64(targetPatchMode(changed)),
-		})
+		if blob.size > maxComponentFileSize || blob.size > maxComponentTotalSize-total {
+			return fmt.Errorf("patch archive exceeds size limit")
+		}
+		total += blob.size
+		if manifest.FormatVersion == 2 && blob.mode != int64(targetPatchMode(changed)) {
+			return fmt.Errorf("Git mode mismatch for %q", changed.Path)
+		}
+		hash, err := writeGitBlob(io.Discard, repoPath, blob)
+		if err != nil {
+			return err
+		}
+		if hash != changed.SHA256 {
+			return fmt.Errorf("SHA256 mismatch for %q", changed.Path)
+		}
+		blob.mode = int64(targetPatchMode(changed))
+		blobs[changed.Path] = blob
 	}
-
-	manifestData, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode patch manifest: %w", err)
+	if len(manifest.Files) > maxComponentFiles {
+		return fmt.Errorf("too many patch files")
 	}
-
 	file, err := os.Create(outputPath)
 	if err != nil {
 		return fmt.Errorf("create patch archive: %w", err)
 	}
-
 	defer func() {
 		if closeErr := file.Close(); err == nil && closeErr != nil {
 			err = closeErr
 		}
 	}()
-
-	gzipWriter := gzip.NewWriter(file)
-	tarWriter := tar.NewWriter(gzipWriter)
-
-	defer func() {
-		if closeErr := gzipWriter.Close(); err == nil && closeErr != nil {
-			err = closeErr
-		}
-	}()
-
-	defer func() {
-		if closeErr := tarWriter.Close(); err == nil && closeErr != nil {
-			err = closeErr
-		}
-	}()
-
-	if err := writeTarEntry(
-		tarWriter,
-		"manifest.json",
-		manifestData,
-	); err != nil {
-		return err
-	}
-
-	for _, entry := range files {
-		if err := writeTarEntryMode(
-			tarWriter,
-			entry.name,
-			entry.data,
-			entry.mode,
-		); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return writeComponentArchive(file, repoPath, manifest, blobs)
 }
 
 // Older lab manifests omitted mode and used ordinary non-executable files.

@@ -2,9 +2,8 @@ package patch
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
+	"io"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -163,26 +162,12 @@ func getComponentChanges(plan ComponentRepositoryPlan, extra []string) ([]Compon
 func hashGitFileAtCommit(
 	repoPath, commit, path string,
 ) (string, error) {
-	cmd := exec.Command(
-		"git",
-		"show",
-		commit+":"+path,
-	)
-	cmd.Dir = repoPath
-
-	hasher := sha256.New()
-	var stderr bytes.Buffer
-
-	cmd.Stdout = hasher
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf(
-			"git show: %s: %w",
-			strings.TrimSpace(stderr.String()),
-			err,
-		)
+	blob, err := inspectComponentBlob(repoPath, commit, path)
+	if err != nil {
+		return "", err
 	}
-
-	return hex.EncodeToString(hasher.Sum(nil)), nil
+	if blob.size > maxComponentFileSize {
+		return "", fmt.Errorf("target Git blob exceeds file size limit: %q", path)
+	}
+	return writeGitBlob(io.Discard, repoPath, blob)
 }
