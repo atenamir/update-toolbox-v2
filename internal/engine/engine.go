@@ -48,8 +48,8 @@ type Result struct {
 // failed operation and never deletes stale locks automatically. The caller must
 // have authenticated the artifact, checked host+installed versions and
 // assembled a plan immediately before calling this function.
-func ExecuteVerifiedPlan(ctx context.Context,journal *orchestrator.Journal,plan orchestrator.ExecutionPlan,runner StepRunner)(Result,error){
-	return ExecuteVerifiedPlanWithOptions(ctx,journal,plan,runner,Options{})
+func ExecuteVerifiedPlan(ctx context.Context, journal *orchestrator.Journal, plan orchestrator.ExecutionPlan, runner StepRunner) (Result, error) {
+	return ExecuteVerifiedPlanWithOptions(ctx, journal, plan, runner, Options{})
 }
 
 type Options struct {
@@ -57,12 +57,17 @@ type Options struct {
 	// OperationID is reserved by a trusted server before accepting an async job.
 	OperationID string
 }
+
 func ExecuteVerifiedPlanWithOptions(
 	ctx context.Context, journal *orchestrator.Journal,
 	plan orchestrator.ExecutionPlan, runner StepRunner, opts Options,
 ) (result Result, resultErr error) {
-	if opts.RecoveryTimeout==0{opts.RecoveryTimeout=30*time.Minute}
-	if opts.RecoveryTimeout<0||opts.RecoveryTimeout>24*time.Hour{return Result{},errors.New("invalid recovery timeout")}
+	if opts.RecoveryTimeout == 0 {
+		opts.RecoveryTimeout = 30 * time.Minute
+	}
+	if opts.RecoveryTimeout < 0 || opts.RecoveryTimeout > 24*time.Hour {
+		return Result{}, errors.New("invalid recovery timeout")
+	}
 	var zero Result
 	if ctx == nil || runner == nil || journal == nil {
 		return zero, errors.New("context, journal and step runner are required")
@@ -110,12 +115,20 @@ func ExecuteVerifiedPlanWithOptions(
 	}
 
 	id := opts.OperationID
-	if id==""{
-		id,err=orchestrator.NewOperationID()
-		if err!=nil{return zero,err}
+	if id == "" {
+		id, err = orchestrator.NewOperationID()
+		if err != nil {
+			return zero, err
+		}
 	}
-	if !orchestrator.ValidOperationID(id){return zero,errors.New("invalid reserved operation ID")}
-	if _,err:=journal.LoadHistory(id);err==nil{return zero,errors.New("operation ID already archived")}else if !errors.Is(err,os.ErrNotExist){return zero,err}
+	if !orchestrator.ValidOperationID(id) {
+		return zero, errors.New("invalid reserved operation ID")
+	}
+	if _, err := journal.LoadHistory(id); err == nil {
+		return zero, errors.New("operation ID already archived")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return zero, err
+	}
 	// Persist the recovery plan before publishing the pending journal.
 	// Neither step may invoke external commands. If journal.Save returns
 	// an error after rename, keep the bound workspace for reconciliation.
@@ -153,8 +166,10 @@ func ExecuteVerifiedPlanWithOptions(
 	}
 	for _, step := range plan.Steps {
 		if err := ctx.Err(); err != nil {
-			if cancelErr:=manager.CancelBetweenSteps();cancelErr!=nil{return Result{OperationID:id,State:manager.Snapshot()},errors.Join(err,cancelErr)}
-			return Result{OperationID:id,State:manager.Snapshot()},errors.Join(err,persist())
+			if cancelErr := manager.CancelBetweenSteps(); cancelErr != nil {
+				return Result{OperationID: id, State: manager.Snapshot()}, errors.Join(err, cancelErr)
+			}
+			return Result{OperationID: id, State: manager.Snapshot()}, errors.Join(err, persist())
 		}
 		if err := manager.StartStep(step.Number); err != nil {
 			return Result{OperationID: id, State: manager.Snapshot()}, err

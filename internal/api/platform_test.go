@@ -192,12 +192,16 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	}
 	start := func() string {
 		t.Helper()
-		res:=request("POST","/patch?version=release.utbx",write)
-		var accepted struct{OperationID string `json:"operation_id"`}
-		if err:=json.Unmarshal(res.Body.Bytes(),&accepted);err!=nil||res.Code!=200||accepted.OperationID==""{t.Fatalf("update not accepted: %d %s",res.Code,res.Body.String())}
+		res := request("POST", "/patch?version=release.utbx", write)
+		var accepted struct {
+			OperationID string `json:"operation_id"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &accepted); err != nil || res.Code != 200 || accepted.OperationID == "" {
+			t.Fatalf("update not accepted: %d %s", res.Code, res.Body.String())
+		}
 		return accepted.OperationID
 	}
-	firstID:=start()
+	firstID := start()
 	last := 0
 	intermediate := false
 	deadline := time.Now().Add(20 * time.Second)
@@ -226,8 +230,10 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	if err := h.(*managedHandler).WaitBackground(ctx); err != nil {
 		t.Fatal(err)
 	}
-	secondID:=start()
-	if firstID==secondID{t.Fatal("attempt identity reused")}
+	secondID := start()
+	if firstID == secondID {
+		t.Fatal("attempt identity reused")
+	}
 	if err := h.(*managedHandler).WaitBackground(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -235,10 +241,14 @@ func TestPlatformAsyncUpdateProgressAndRepeatedPatch(t *testing.T) {
 	if !v.Failed || v.Completed || v.Code != "already_current" {
 		t.Fatalf("repeated patch not rejected correctly: %+v", v)
 	}
-	old:=request("GET","/state?version=release.utbx&operation_id="+firstID,read)
+	old := request("GET", "/state?version=release.utbx&operation_id="+firstID, read)
 	var original view
-	if err:=json.Unmarshal(old.Body.Bytes(),&original);err!=nil||old.Code!=200||!original.Completed||original.OperationID!=firstID{t.Fatalf("original receipt lost: %s",old.Body.String())}
-	if res:=request("GET","/state?version=release.utbx&legacy_http=1",read);res.Code!=500{t.Fatalf("legacy failure code %d",res.Code)}
+	if err := json.Unmarshal(old.Body.Bytes(), &original); err != nil || old.Code != 200 || !original.Completed || original.OperationID != firstID {
+		t.Fatalf("original receipt lost: %s", old.Body.String())
+	}
+	if res := request("GET", "/state?version=release.utbx&legacy_http=1", read); res.Code != 500 {
+		t.Fatalf("legacy failure code %d", res.Code)
+	}
 	// A fresh handler must still return the persisted final receipt.
 	h, err = NewHandlerWithMutationToken(application.Service{}, read, write, &cfg)
 	if err != nil {

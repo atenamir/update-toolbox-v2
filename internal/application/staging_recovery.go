@@ -172,7 +172,7 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	ctx,cancel:=context.WithTimeout(ctx,cfg.RecoveryTimeout())
+	ctx, cancel := context.WithTimeout(ctx, cfg.RecoveryTimeout())
 	defer cancel()
 	journal, err := orchestrator.OpenJournal(cfg.StateDir)
 	if err != nil {

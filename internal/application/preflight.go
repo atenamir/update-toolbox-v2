@@ -41,7 +41,7 @@ type PreflightResult struct {
 type Service struct {
 	// OperationID is set only by trusted async admission, never request JSON.
 	OperationID string
-	Host func() runtimeconfig.Host
+	Host        func() runtimeconfig.Host
 	// Progress is optional and receives durable non-terminal update checkpoints.
 	Progress func(engine.Result)
 	// Log receives safe, human-readable update events for interactive CLI output.

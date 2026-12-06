@@ -23,7 +23,7 @@ func registerOrganization(mux *http.ServeMux, cfg runtimeconfig.Config, auth fun
 				return
 			}
 			defer release()
-			if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(cfg.OrganizationTimeout()+5*time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(cfg.OrganizationTimeout() + 5*time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 				http.Error(w, "cannot set organization deadline", 500)
 				return
 			}

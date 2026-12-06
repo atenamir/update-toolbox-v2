@@ -228,11 +228,18 @@ func (m *StateManager) FailStep(
 
 // CancelBetweenSteps records cancellation without pretending an unstarted
 // command executed. A cancellation inside a command is still a failed step.
-func(m *StateManager) CancelBetweenSteps()error{
-	m.mu.Lock();defer m.mu.Unlock()
-	if m.status!=ExecutionPending&&m.status!=ExecutionRunning{return errors.New("operation cannot be cancelled")}
-	for _,s:=range m.steps{if s.Status==StatusRunning{return errors.New("active step must record its own outcome")}}
-	m.status=ExecutionCancelled
+func (m *StateManager) CancelBetweenSteps() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.status != ExecutionPending && m.status != ExecutionRunning {
+		return errors.New("operation cannot be cancelled")
+	}
+	for _, s := range m.steps {
+		if s.Status == StatusRunning {
+			return errors.New("active step must record its own outcome")
+		}
+	}
+	m.status = ExecutionCancelled
 	return nil
 }
 

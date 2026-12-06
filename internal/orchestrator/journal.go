@@ -124,7 +124,9 @@ func validateRecordedState(s ExecutionSnapshot) error {
 			return errors.New("invalid running execution")
 		}
 	case ExecutionCancelled:
-		if running!=0||failed!=0||last==StatusSucceeded{return errors.New("invalid cancelled execution")}
+		if running != 0 || failed != 0 || last == StatusSucceeded {
+			return errors.New("invalid cancelled execution")
+		}
 	case ExecutionFailed:
 		if failed != 1 {
 			return errors.New("failed execution missing failed step")
@@ -291,4 +293,4 @@ func NewOperationID() (string, error) {
 }
 
 // ValidOperationID validates a server-generated operation identifier.
-func ValidOperationID(id string)bool{return validOperationID(id)}
+func ValidOperationID(id string) bool { return validOperationID(id) }

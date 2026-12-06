@@ -96,7 +96,7 @@ func newServeCmd() *cobra.Command {
 func shutdownServer(server *http.Server, handler http.Handler, cfg runtimeconfig.Config) error {
 	timeout := 10 * time.Second
 	if cfg.StagingExecution {
-		timeout = max(cfg.RecoveryTimeout(),cfg.OrganizationTimeout())+5*time.Minute
+		timeout = max(cfg.RecoveryTimeout(), cfg.OrganizationTimeout()) + 5*time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
