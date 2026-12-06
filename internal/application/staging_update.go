@@ -173,6 +173,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			publicProbes++
 		}
 	}
+	if cfg.RequireDeploymentChecks && publicProbes!=len(affected){return zero,errors.New("deployment acceptance requires public health checks for every affected component")}
 	if publicProbes != 0 && publicProbes != len(affected) {
 		return zero, errors.New("public health checks must cover all affected components")
 	}
@@ -181,6 +182,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		commands: map[string]workflow.Plan{}, targets: map[string]string{}, sources: map[string]string{},
 		workspace: dir, protectedPaths: cfg.ProtectedPaths,
 		archives: map[string]componentArchiveIdentity{}, versionFiles: map[string]string{},
+		installationRoots:cfg.InstallationRoots, strictDeployment:cfg.RequireDeploymentChecks,
 	}
 	if cfg.StagingNativeServiceBackup {
 		runner.nativeConfig = &cfg
@@ -192,6 +194,10 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	add(manifest.Components[0].Name, orchestrator.ActionPreflight, "locked-preflight")
 	for _, component := range affected {
 		part, willChange := changed[component]
+		if cfg.RequireDeploymentChecks {
+			if willChange&&cfg.InstallationRoots[component]==""{return zero,fmt.Errorf("installation root required for %q",component)}
+			if (component=="baadbaan"||component=="technical")&&!cfg.StagingNativeServiceBackup{return zero,errors.New("deployment acceptance requires native SQL and storage backup")}
+		}
 		backupMode := "adapter"
 		if cfg.StagingNativeServiceBackup && (component == "baadbaan" || component == "technical") {
 			if _, ok := cfg.Services[component]; !ok {
@@ -232,7 +238,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		for _, suffix := range []string{"maintenance-enter", "snapshot-backup", "internal-start", "health-check", "maintenance-exit", "rollback", "rollback-health-check"} {
 			names = append(names, component+"."+suffix)
 		}
-		if backupMode == "native" {
+		if backupMode == "native" || cfg.RequireDeploymentChecks {
 			names = append(names, component+".writer-fence-check")
 			if _, ok := cfg.Commands[component+".schema-reconcile"]; ok {
 				names = append(names, component+".schema-reconcile")
@@ -346,6 +352,8 @@ type stagingRunner struct {
 	externalExecutionUncertain bool
 	protectedPaths             map[string][]string
 	archives                   map[string]componentArchiveIdentity
+	installationRoots map[string]string
+	strictDeployment bool
 }
 
 func (r *stagingRunner) ObserveProgress(result engine.Result) {
@@ -394,11 +402,15 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 			if err := r.checkVersion(ctx, component, source); err != nil {
 				return err
 			}
+			if err:=r.verifyHostFiles(ctx,component,false);err!=nil{return err}
 		}
 		return nil
 	}
 	component := step.Component
 	if step.Command == "verified-before-release" {
+		if r.strictDeployment {
+			for _,c:=range r.entered{if err:=r.checkNativeWriterFence(ctx,c);err!=nil{r.externalExecutionUncertain=true;return err}}
+		}
 		return nil
 	}
 	if step.Command == component+".maintenance-exit" {
@@ -406,6 +418,9 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 	}
 	if step.Command == component+".maintenance-enter" {
 		r.entered = append(r.entered, component)
+	}
+	if r.strictDeployment && (step.Command==component+".snapshot-backup" || step.Command==component+".files-apply" || (!r.mutationStarted && step.Action==orchestrator.ActionApply && step.Command!=component+".maintenance-exit")){
+		for _,c:=range r.entered{if err:=r.checkNativeWriterFence(ctx,c);err!=nil{r.externalExecutionUncertain=true;return err}}
 	}
 	if (step.Action == orchestrator.ActionApply && step.Command != component+".maintenance-exit") || step.Action == orchestrator.ActionDockerDown {
 		if !r.mutationStarted {
@@ -427,12 +442,16 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		if err != nil || digest != identity.digest {
 			return fmt.Errorf("extracted component archive changed: %q", component)
 		}
+		if err:=r.verifyHostFiles(ctx,component,false);err!=nil{return err}
 	}
 	if err := r.run(ctx, step.Command); err != nil {
 		if errors.Is(err, workflow.ErrExternalExecutionUncertain) {
 			r.externalExecutionUncertain = true
 		}
 		return err
+	}
+	if step.Command==component+".files-apply"{
+		if err:=r.verifyHostFiles(ctx,component,true);err!=nil{return err}
 	}
 	if step.Command == component+".snapshot-backup" {
 		r.backedUp = append(r.backedUp, component)
@@ -441,6 +460,13 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		return r.checkVersion(ctx, component, r.targets[component])
 	}
 	return nil
+}
+
+func(r *stagingRunner) verifyHostFiles(ctx context.Context,component string,target bool)error{
+	identity,ok:=r.archives[component];if !ok{return nil}
+	root:=r.installationRoots[component]
+	if root==""{if r.strictDeployment{return errors.New("installation root unavailable")};return nil}
+	return patch.VerifyInstallationTransition(ctx,identity.path,identity.digest,root,r.protectedPaths[component],target)
 }
 
 func (r *stagingRunner) checkVersion(ctx context.Context, component, target string) error {
@@ -513,6 +539,9 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) (resultErr error) {
 			if err := r.run(ctx, component+".maintenance-enter"); err != nil {
 				recoveryErr = errors.Join(recoveryErr, err)
 			}
+		}
+		if recoveryErr==nil&&r.strictDeployment{
+			for _,c:=range r.entered{if err:=r.checkNativeWriterFence(ctx,c);err!=nil{recoveryErr=errors.Join(recoveryErr,err);break}}
 		}
 		if recoveryErr == nil {
 			recoveryErr = r.verifyCoordinatedNativeSnapshots(ctx)
