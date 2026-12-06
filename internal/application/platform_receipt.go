@@ -85,6 +85,11 @@ func ReconcilePlatformReceipt(cfg runtimeconfig.Config, p PlatformReceipt) Platf
 	if p.OperationID == "" {
 		return p
 	}
+	// Successful immutable history is independent of another operation's lock.
+	if archived,err:=CompletedOperation(cfg,p.OperationID);err==nil{
+		p.Status="succeeded";p.Code="";p.Message="";p.Progress=archived.Progress
+		return p
+	}
 	if _, err := os.Lstat(filepath.Join(cfg.StateDir, "operation.lock")); !errors.Is(err, os.ErrNotExist) {
 		return p
 	}

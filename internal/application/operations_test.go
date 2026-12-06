@@ -112,6 +112,11 @@ func TestStalePlatformReceiptReconciliation(t *testing.T) {
 	if got := ReconcilePlatformReceipt(cfg, p); got.Status != "succeeded" || got.Progress.Percent != 100 {
 		t.Fatalf("stale receipt not reconciled: %+v", got)
 	}
+	lock,err=j.Acquire()
+	if err!=nil{t.Fatal(err)}
+	if err:=j.ArchiveSucceeded(lock);err!=nil{t.Fatal(err)}
+	if got:=ReconcilePlatformReceipt(cfg,p);got.Status!="succeeded"{t.Fatal("unrelated lock blocked immutable history")}
+	if err:=lock.Release();err!=nil{t.Fatal(err)}
 	p.OperationID = "ffffffffffffffffffffffffffffffff"
 	if got := ReconcilePlatformReceipt(cfg, p); got.Status == "succeeded" {
 		t.Fatal("wrong journal matched")

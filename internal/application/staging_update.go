@@ -51,6 +51,8 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err := cfg.Validate(); err != nil {
 		return zero, err
 	}
+	ctx,cancel:=context.WithTimeout(ctx,cfg.UpdateTimeout())
+	defer cancel()
 	if err := selfupdate.CheckRunningBinary(); err != nil {
 		return zero, err
 	}
@@ -312,7 +314,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	phase = "Update execution"
 	log.event("INFO", "Update started ...")
-	result, err := engine.ExecuteVerifiedPlan(ctx, journal, plan, runner)
+	result, err := engine.ExecuteVerifiedPlanWithOptions(ctx,journal,plan,runner,engine.Options{RecoveryTimeout:cfg.RecoveryTimeout(),OperationID:s.OperationID})
 	retain = result.OperationID != ""
 	if !retain {
 		return StagingUpdateResult{Result: result}, err

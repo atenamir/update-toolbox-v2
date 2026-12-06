@@ -183,6 +183,8 @@ func RunOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID, actio
 	if err := checkOrganizationConfig(cfg); err != nil {
 		return p, err
 	}
+	ctx,cancel:=context.WithTimeout(ctx,cfg.OrganizationTimeout())
+	defer cancel()
 	id, err := organization.ParseID(rawID)
 	if err != nil {
 		return p, err

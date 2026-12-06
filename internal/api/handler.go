@@ -163,7 +163,7 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 				defer func() { <-heavy }()
 				// Keep the normal server write timeout for read-only endpoints.
 				// This explicitly enabled staging route has a bounded longer deadline.
-				if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(cfg.UpdateTimeout() + 35*time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(cfg.UpdateTimeout()+cfg.RecoveryTimeout()+5*time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 					http.Error(w, "cannot configure update deadline", http.StatusInternalServerError)
 					return
 				}
