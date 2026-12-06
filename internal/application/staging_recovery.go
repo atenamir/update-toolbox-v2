@@ -22,14 +22,14 @@ import (
 const recoveryPlanLimit = 1 << 20
 
 type recoveryPlan struct {
-	StrictDeployment bool `json:"strict_deployment,omitempty"`
-	OperationID     string                                    `json:"operation_id"`
-	Versions        map[string]string                         `json:"version_files"`
-	Sources         map[string]string                         `json:"source_versions"`
-	Targets         map[string]string                         `json:"target_versions,omitempty"`
-	Commands        map[string]workflow.Plan                  `json:"commands"`
-	NativeBackupDir string                                    `json:"native_backup_dir,omitempty"`
-	NativeServices  map[string]runtimeconfig.ServiceInventory `json:"native_services,omitempty"`
+	StrictDeployment bool                                      `json:"strict_deployment,omitempty"`
+	OperationID      string                                    `json:"operation_id"`
+	Versions         map[string]string                         `json:"version_files"`
+	Sources          map[string]string                         `json:"source_versions"`
+	Targets          map[string]string                         `json:"target_versions,omitempty"`
+	Commands         map[string]workflow.Plan                  `json:"commands"`
+	NativeBackupDir  string                                    `json:"native_backup_dir,omitempty"`
+	NativeServices   map[string]runtimeconfig.ServiceInventory `json:"native_services,omitempty"`
 }
 
 // Write an atomic, durable private record before any service is mutated.
@@ -57,7 +57,7 @@ func writeRecoveryFile(dir, name string, data []byte) error {
 }
 
 func (r *stagingRunner) saveRecoveryPlan(id string) error {
-	p := recoveryPlan{OperationID: id, StrictDeployment:r.strictDeployment, Versions: r.operationVersions(),
+	p := recoveryPlan{OperationID: id, StrictDeployment: r.strictDeployment, Versions: r.operationVersions(),
 		Sources: r.sources, Targets: r.targets, Commands: map[string]workflow.Plan{}}
 	if r.nativeConfig != nil {
 		p.NativeBackupDir = r.nativeConfig.DurableBackupDir
@@ -76,7 +76,9 @@ func (r *stagingRunner) saveRecoveryPlan(id string) error {
 				suffixes = append(suffixes, "schema-reconcile")
 			}
 		}
-		if r.strictDeployment && (r.nativeConfig==nil||(component!="baadbaan"&&component!="technical")){suffixes=append(suffixes,"writer-fence-check")}
+		if r.strictDeployment && (r.nativeConfig == nil || (component != "baadbaan" && component != "technical")) {
+			suffixes = append(suffixes, "writer-fence-check")
+		}
 		if _, ok := r.commands[component+".public-health-check"]; ok {
 			suffixes = append(suffixes, "public-health-check")
 		}
@@ -205,8 +207,10 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	log.id = id
 	log.event("WARN", "Offline recovery requested")
 	r := stagingRunner{log: log, workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
-		sources: p.Sources, commands: p.Commands, operationID: id,strictDeployment:p.StrictDeployment}
-	if p.StrictDeployment!=cfg.RequireDeploymentChecks{return errors.New("deployment acceptance mode changed since operation")}
+		sources: p.Sources, commands: p.Commands, operationID: id, strictDeployment: p.StrictDeployment}
+	if p.StrictDeployment != cfg.RequireDeploymentChecks {
+		return errors.New("deployment acceptance mode changed since operation")
+	}
 	if (p.NativeBackupDir != "") != cfg.StagingNativeServiceBackup {
 		return errors.New("native backup mode changed since operation")
 	}

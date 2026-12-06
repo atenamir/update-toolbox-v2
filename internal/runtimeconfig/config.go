@@ -21,8 +21,8 @@ import (
 type Config struct {
 	// RequireDeploymentChecks enables stricter real-host acceptance while
 	// retaining the staging-only execution boundary.
-	RequireDeploymentChecks bool `json:"require_deployment_checks,omitempty"`
-	InstallationRoots map[string]string `json:"installation_roots,omitempty"`
+	RequireDeploymentChecks    bool                `json:"require_deployment_checks,omitempty"`
+	InstallationRoots          map[string]string   `json:"installation_roots,omitempty"`
 	RecoveryTimeoutSeconds     int                 `json:"recovery_timeout_seconds,omitempty"`
 	OrganizationTimeoutSeconds int                 `json:"organization_timeout_seconds,omitempty"`
 	MinFreeSpaceMiB            int                 `json:"min_free_space_mib,omitempty"`
@@ -200,12 +200,18 @@ func (c Config) OrganizationTimeout() time.Duration {
 	return time.Duration(c.OrganizationTimeoutSeconds) * time.Second
 }
 func (c Config) Validate() error {
-	if c.RequireDeploymentChecks&&(!c.StagingExecution||c.Target.OS!="linux"||!c.RequireBundleSignature||c.BundlePublicKey==""){
+	if c.RequireDeploymentChecks && (!c.StagingExecution || c.Target.OS != "linux" || !c.RequireBundleSignature || c.BundlePublicKey == "") {
 		return fmt.Errorf("deployment acceptance requires signed Linux staging execution")
 	}
-	for component,root:=range c.InstallationRoots{
-		switch component{case "baadbaan","technical","docker","toolbox","discovery":default:return fmt.Errorf("unknown installation root component %q",component)}
-		if c.Target.OS!="linux"||!path.IsAbs(root)||path.Clean(root)!=root||root=="/"||strings.ContainsAny(root,"\\\x00\r\n"){return fmt.Errorf("invalid installation root for %q",component)}
+	for component, root := range c.InstallationRoots {
+		switch component {
+		case "baadbaan", "technical", "docker", "toolbox", "discovery":
+		default:
+			return fmt.Errorf("unknown installation root component %q", component)
+		}
+		if c.Target.OS != "linux" || !path.IsAbs(root) || path.Clean(root) != root || root == "/" || strings.ContainsAny(root, "\\\x00\r\n") {
+			return fmt.Errorf("invalid installation root for %q", component)
+		}
 	}
 	if c.RecoveryTimeoutSeconds < 0 || c.RecoveryTimeoutSeconds > 86400 || c.OrganizationTimeoutSeconds < 0 || c.OrganizationTimeoutSeconds > 86400 {
 		return fmt.Errorf("operation timeout must be at most 86400 seconds")
