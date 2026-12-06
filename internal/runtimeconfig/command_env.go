@@ -31,6 +31,7 @@ func applyCommandEnvironment(c *Config) error {
 	if err := decodeEnvJSON("TOOLBOX_PROTECTED_PATHS_JSON", &c.ProtectedPaths); err != nil {
 		return err
 	}
+	if err:=decodeEnvJSON("TOOLBOX_MIGRATION_APPROVALS_JSON",&c.MigrationApprovals);err!=nil{return err}
 	if err := decodeEnvJSON("TOOLBOX_INSTALLATION_ROOTS_JSON", &c.InstallationRoots); err != nil {
 		return err
 	}

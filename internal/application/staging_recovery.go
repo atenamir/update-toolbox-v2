@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"reflect"
 	"strings"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
@@ -22,6 +23,7 @@ import (
 const recoveryPlanLimit = 1 << 20
 
 type recoveryPlan struct {
+	MigrationApprovals map[string]runtimeconfig.MigrationApproval `json:"migration_approvals,omitempty"`
 	StrictDeployment bool                                      `json:"strict_deployment,omitempty"`
 	OperationID      string                                    `json:"operation_id"`
 	Versions         map[string]string                         `json:"version_files"`
@@ -57,7 +59,7 @@ func writeRecoveryFile(dir, name string, data []byte) error {
 }
 
 func (r *stagingRunner) saveRecoveryPlan(id string) error {
-	p := recoveryPlan{OperationID: id, StrictDeployment: r.strictDeployment, Versions: r.operationVersions(),
+	p := recoveryPlan{OperationID: id, StrictDeployment: r.strictDeployment,MigrationApprovals:r.migrationApprovals, Versions: r.operationVersions(),
 		Sources: r.sources, Targets: r.targets, Commands: map[string]workflow.Plan{}}
 	if r.nativeConfig != nil {
 		p.NativeBackupDir = r.nativeConfig.DurableBackupDir
@@ -207,7 +209,10 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	log.id = id
 	log.event("WARN", "Offline recovery requested")
 	r := stagingRunner{log: log, workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
-		sources: p.Sources, commands: p.Commands, operationID: id, strictDeployment: p.StrictDeployment}
+		sources: p.Sources, commands: p.Commands, operationID: id, strictDeployment:p.StrictDeployment,migrationApprovals:p.MigrationApprovals}
+	for component,approval:=range p.MigrationApprovals{
+		if !reflect.DeepEqual(approval,cfg.MigrationApprovals[component]){return errors.New("migration approval changed since operation")}
+	}
 	if p.StrictDeployment != cfg.RequireDeploymentChecks {
 		return errors.New("deployment acceptance mode changed since operation")
 	}

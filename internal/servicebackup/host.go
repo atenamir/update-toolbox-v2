@@ -105,7 +105,13 @@ func RestoreDatabaseFromOperation(ctx context.Context, cfg runtimeconfig.Config,
 	return RestoreDatabaseWithReconcile(ctx, cfg, component, operationID, sourceVersion, nil)
 }
 
-func RestoreDatabaseWithReconcile(ctx context.Context, cfg runtimeconfig.Config, component, operationID, sourceVersion string, reconcile func(context.Context) error) error {
+func RestoreDatabaseWithReconcile(ctx context.Context,cfg runtimeconfig.Config,component,operationID,sourceVersion string,reconcile func(context.Context)error)error{
+	return restoreDatabase(ctx,cfg,component,operationID,sourceVersion,nil,false,reconcile)
+}
+func RestoreDatabaseWithApprovedReconcile(ctx context.Context,cfg runtimeconfig.Config,component,operationID,sourceVersion string,approved []string,reconcile func(context.Context)error)error{
+	return restoreDatabase(ctx,cfg,component,operationID,sourceVersion,approved,true,reconcile)
+}
+func restoreDatabase(ctx context.Context, cfg runtimeconfig.Config, component, operationID, sourceVersion string,approved []string,strict bool, reconcile func(context.Context) error) error {
 	if cfg.DurableBackupDir == "" || !snapshotID.MatchString(operationID) {
 		return errors.New("approved durable backup and operation required")
 	}
@@ -129,6 +135,7 @@ func RestoreDatabaseWithReconcile(ctx context.Context, cfg runtimeconfig.Config,
 		if !errors.Is(err, dbbackup.ErrUnexpectedObjects) || reconcile == nil {
 			return err
 		}
+		if strict{if err:=manifest.DatabaseInventory.CheckApprovedUnexpectedObjects(before,approved);err!=nil{return err}}
 		if err := reconcile(ctx); err != nil {
 			return err
 		}
