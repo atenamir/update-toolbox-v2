@@ -85,7 +85,11 @@ func newSelfUpdateCmd() *cobra.Command {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if !recovery{if err:=application.CheckUnresolvedOrganization(cfg);err!=nil{return err}}
+		if !recovery {
+			if err := application.CheckUnresolvedOrganization(cfg); err != nil {
+				return err
+			}
+		}
 		target, err := os.Executable()
 		if err != nil {
 			return err

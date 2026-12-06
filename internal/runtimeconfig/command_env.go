@@ -45,7 +45,7 @@ func applyCommandEnvironment(c *Config) error {
 		{"TOOLBOX_STAGING_NATIVE_SERVICE_BACKUP", &c.StagingNativeServiceBackup},
 		{"TOOLBOX_REQUIRE_BUNDLE_SIGNATURE", &c.RequireBundleSignature},
 		{"TOOLBOX_REQUIRE_DEPLOYMENT_CHECKS", &c.RequireDeploymentChecks},
-		{"TOOLBOX_ALLOW_UNSIGNED_LAB",&c.AllowUnsignedLab},
+		{"TOOLBOX_ALLOW_UNSIGNED_LAB", &c.AllowUnsignedLab},
 	} {
 		if raw, ok := os.LookupEnv(entry.name); ok {
 			value, err := strconv.ParseBool(raw)

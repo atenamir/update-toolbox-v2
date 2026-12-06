@@ -201,7 +201,7 @@ func (c Config) OrganizationTimeout() time.Duration {
 	return time.Duration(c.OrganizationTimeoutSeconds) * time.Second
 }
 func (c Config) Validate() error {
-	if c.AllowUnsignedLab&&(!c.StagingExecution||c.RequireBundleSignature||c.BundlePublicKey!=""||c.RequireDeploymentChecks||c.StagingNativeServiceBackup||len(c.InstallationRoots)>0){
+	if c.AllowUnsignedLab && (!c.StagingExecution || c.RequireBundleSignature || c.BundlePublicKey != "" || c.RequireDeploymentChecks || c.StagingNativeServiceBackup || len(c.InstallationRoots) > 0) {
 		return fmt.Errorf("unsigned execution is restricted to explicit isolated adapter-only lab")
 	}
 	if c.RequireDeploymentChecks && (!c.StagingExecution || c.Target.OS != "linux" || !c.RequireBundleSignature || c.BundlePublicKey == "") {

@@ -230,7 +230,9 @@ func RunOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID, actio
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return p, err
 	}
-	if err:=CheckUnresolvedOrganization(cfg);err!=nil{return p,err}
+	if err := CheckUnresolvedOrganization(cfg); err != nil {
+		return p, err
+	}
 	db, err := openOrganizationDB(cfg)
 	if err != nil {
 		return p, err
