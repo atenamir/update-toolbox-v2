@@ -44,10 +44,23 @@ func SavePlatformReceipt(cfg runtimeconfig.Config, p PlatformReceipt) error {
 	if err != nil {
 		return err
 	}
+	if p.OperationID!="" {
+		if !orchestrator.ValidOperationID(p.OperationID){return errors.New("invalid receipt operation ID")}
+		if err:=writeRecoveryFile(cfg.StateDir,"platform-operation-"+p.OperationID+".json",b);err!=nil{return err}
+	}
 	return writeRecoveryFile(cfg.StateDir, receiptFilename(p.Filename), b)
 }
 
 func ReadPlatformReceipt(cfg runtimeconfig.Config, name string) (PlatformReceipt, error) {
+	return readPlatformReceipt(cfg,name,"")
+}
+
+// ReadPlatformReceiptByID retains the exact attempt even when a filename is reused.
+func ReadPlatformReceiptByID(cfg runtimeconfig.Config,name,id string)(PlatformReceipt,error){
+	if !orchestrator.ValidOperationID(id){return PlatformReceipt{},errors.New("invalid receipt operation ID")}
+	return readPlatformReceipt(cfg,name,id)
+}
+func readPlatformReceipt(cfg runtimeconfig.Config,name,id string)(PlatformReceipt,error){
 	var p PlatformReceipt
 	if !ValidPlatformFilename(name) {
 		return p, errors.New("invalid bundle filename")
@@ -55,14 +68,16 @@ func ReadPlatformReceipt(cfg runtimeconfig.Config, name string) (PlatformReceipt
 	if _, err := orchestrator.OpenJournal(cfg.StateDir); err != nil {
 		return p, err
 	}
-	b, err := readPrivateRecord(cfg.StateDir, receiptFilename(name), 8192)
+	recordName:=receiptFilename(name)
+	if id!=""{recordName="platform-operation-"+id+".json"}
+	b, err := readPrivateRecord(cfg.StateDir, recordName, 8192)
 	if err != nil {
 		return p, err
 	}
 	if err := strictRecordJSON(b, &p); err != nil {
 		return p, err
 	}
-	if p.Filename != name || p.Progress.Percent < 0 || p.Progress.Percent > 100 {
+	if p.Filename != name || (id!=""&&p.OperationID!=id) || p.Progress.Percent < 0 || p.Progress.Percent > 100 {
 		return PlatformReceipt{}, errors.New("platform receipt identity mismatch")
 	}
 	switch p.Status {

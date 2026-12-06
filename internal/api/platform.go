@@ -13,6 +13,7 @@ import (
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/engine"
+	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 )
 
@@ -110,7 +111,9 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 			http.Error(w, "server shutting down", http.StatusServiceUnavailable)
 			return
 		}
-		p := application.PlatformReceipt{Filename: name, Status: "queued"}
+		id,err:=orchestrator.NewOperationID()
+		if err!=nil{cleanup();http.Error(w,"cannot reserve operation ID",http.StatusServiceUnavailable);return}
+		p := application.PlatformReceipt{Filename: name, OperationID:id, Status: "queued"}
 		if err := application.SavePlatformReceipt(cfg, p); err != nil {
 			cleanup()
 			http.Error(w, "cannot persist platform request", http.StatusServiceUnavailable)
@@ -129,6 +132,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 				release()
 			}()
 			local := service
+			local.OperationID=id
 			local.Progress = func(result engine.Result) {
 				p.OperationID = result.OperationID
 				p.Status = "running"
@@ -166,7 +170,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 		}()
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]string{"message": "GOOD", "status": "accepted"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"message":"GOOD","status":"accepted","operation_id":id})
 	})
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) {
 		if !readAuth(w, r) {
@@ -177,11 +181,14 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 			http.Error(w, "invalid bundle filename", http.StatusBadRequest)
 			return
 		}
+		id:=r.URL.Query().Get("operation_id")
+		if id!=""&&!orchestrator.ValidOperationID(id){http.Error(w,"invalid operation ID",http.StatusBadRequest);return}
 		p, active := jobs.status(name)
-		if !active {
+		if !active || (id!=""&&p.OperationID!=id) {
 			var err error
-			p, err = application.ReadPlatformReceipt(cfg, name)
+			if id==""{p,err=application.ReadPlatformReceipt(cfg,name)}else{p,err=application.ReadPlatformReceiptByID(cfg,name,id)}
 			if errors.Is(err, os.ErrNotExist) {
+				if id!=""{http.Error(w,"operation not found",http.StatusNotFound);return}
 				p = application.PlatformReceipt{Filename: name, Status: "Not Started"}
 			} else if err != nil {
 				http.Error(w, "platform state unavailable", http.StatusServiceUnavailable)
@@ -194,6 +201,8 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
+		// Opt-in legacy failure status; preserve existing JSON polling by default.
+		if r.URL.Query().Get("legacy_http")=="1"&&p.Status=="failed"{w.WriteHeader(http.StatusInternalServerError)}
 		_ = json.NewEncoder(w).Encode(struct {
 			IsCompleted  bool   `json:"is_complated"`
 			IsFailed     bool   `json:"is_failed"`
