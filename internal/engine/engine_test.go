@@ -216,3 +216,28 @@ func TestJournalPublicationFailureRetainsOperationLock(t *testing.T) {
 		t.Fatal("uncertain persistence allowed a new operation")
 	}
 }
+
+type cancelBetweenRunner struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (r *cancelBetweenRunner) RunStep(_ context.Context, _ orchestrator.Step) error {
+	r.calls++
+	r.cancel()
+	return nil
+}
+func TestCancellationBetweenStepsPersistsTerminalState(t *testing.T) {
+	j := journal(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := &cancelBetweenRunner{cancel: cancel}
+	out, err := ExecuteVerifiedPlan(ctx, j, plan(), r)
+	if !errors.Is(err, context.Canceled) || out.State.Status != orchestrator.ExecutionCancelled || r.calls != 1 {
+		t.Fatalf("invalid cancellation %+v %v", out, err)
+	}
+	_, s, err := j.Load()
+	if err != nil || s.Status != orchestrator.ExecutionCancelled || s.Steps[1].Status != orchestrator.StatusPending {
+		t.Fatalf("invalid saved cancellation %+v %v", s, err)
+	}
+}

@@ -23,7 +23,7 @@ func registerOrganization(mux *http.ServeMux, cfg runtimeconfig.Config, auth fun
 				return
 			}
 			defer release()
-			if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(25 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(cfg.OrganizationTimeout() + 5*time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 				http.Error(w, "cannot set organization deadline", 500)
 				return
 			}
@@ -45,7 +45,7 @@ func registerOrganization(mux *http.ServeMux, cfg runtimeconfig.Config, auth fun
 				http.Error(w, "invalid organization request or missing restore acknowledgment", 400)
 				return
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Minute)
+			ctx, cancel := context.WithTimeout(r.Context(), cfg.OrganizationTimeout())
 			defer cancel()
 			p, err := application.RunOrganization(ctx, cfg, req.OrganizationID, action, req.BackupID)
 			w.Header().Set("Content-Type", "application/json")

@@ -187,6 +187,35 @@ func CaptureInventory(ctx context.Context, r Request) (Inventory, error) {
 // CheckNoUnexpectedObjects refuses a destructive import when unknown
 // objects exist. We cannot prove their provenance or safely drop them.
 // Missing source objects may be recreated by the verified SQL dump.
+func (i Inventory) CheckApprovedUnexpectedObjects(current Inventory, approved []string) error {
+	if err := i.Validate(); err != nil {
+		return err
+	}
+	if err := current.Validate(); err != nil {
+		return err
+	}
+	allow := Inventory{Objects: append([]string{}, approved...)}
+	if err := allow.Validate(); err != nil {
+		return err
+	}
+	expected := map[string]bool{}
+	for _, o := range i.Objects {
+		expected[o] = true
+	}
+	for _, o := range approved {
+		if expected[o] {
+			return errors.New("migration approval includes a preexisting object")
+		}
+		expected[o] = true
+	}
+	for _, o := range current.Objects {
+		if !expected[o] {
+			return errors.Join(ErrUnexpectedObjects, errors.New("object not covered by exact migration approval"))
+		}
+	}
+	return nil
+}
+
 func (i Inventory) CheckNoUnexpectedObjects(current Inventory) error {
 	if err := i.Validate(); err != nil {
 		return err

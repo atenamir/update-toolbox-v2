@@ -48,10 +48,28 @@ type Result struct {
 // failed operation and never deletes stale locks automatically. The caller must
 // have authenticated the artifact, checked host+installed versions and
 // assembled a plan immediately before calling this function.
-func ExecuteVerifiedPlan(
+func ExecuteVerifiedPlan(ctx context.Context, journal *orchestrator.Journal, plan orchestrator.ExecutionPlan, runner StepRunner) (Result, error) {
+	return ExecuteVerifiedPlanWithOptions(ctx, journal, plan, runner, Options{})
+}
+
+type Options struct {
+	RecoveryTimeout time.Duration
+	// BeforeStart runs under the common operation lock, before journal publication.
+	BeforeStart func() error
+	// OperationID is reserved by a trusted server before accepting an async job.
+	OperationID string
+}
+
+func ExecuteVerifiedPlanWithOptions(
 	ctx context.Context, journal *orchestrator.Journal,
-	plan orchestrator.ExecutionPlan, runner StepRunner,
+	plan orchestrator.ExecutionPlan, runner StepRunner, opts Options,
 ) (result Result, resultErr error) {
+	if opts.RecoveryTimeout == 0 {
+		opts.RecoveryTimeout = 30 * time.Minute
+	}
+	if opts.RecoveryTimeout < 0 || opts.RecoveryTimeout > 24*time.Hour {
+		return Result{}, errors.New("invalid recovery timeout")
+	}
 	var zero Result
 	if ctx == nil || runner == nil || journal == nil {
 		return zero, errors.New("context, journal and step runner are required")
@@ -84,6 +102,11 @@ func ExecuteVerifiedPlan(
 		}
 	}()
 
+	if opts.BeforeStart != nil {
+		if err := opts.BeforeStart(); err != nil {
+			return zero, err
+		}
+	}
 	// Fail closed on ANY previous journal until an operator has inspected and
 	// archived the previous operation under an explicit recovery procedure.
 	if oldID, old, err := journal.Load(); err == nil {
@@ -98,8 +121,19 @@ func ExecuteVerifiedPlan(
 		return zero, fmt.Errorf("cannot safely read previous operation journal: %w", err)
 	}
 
-	id, err := orchestrator.NewOperationID()
-	if err != nil {
+	id := opts.OperationID
+	if id == "" {
+		id, err = orchestrator.NewOperationID()
+		if err != nil {
+			return zero, err
+		}
+	}
+	if !orchestrator.ValidOperationID(id) {
+		return zero, errors.New("invalid reserved operation ID")
+	}
+	if _, err := journal.LoadHistory(id); err == nil {
+		return zero, errors.New("operation ID already archived")
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return zero, err
 	}
 	// Persist the recovery plan before publishing the pending journal.
@@ -130,7 +164,7 @@ func ExecuteVerifiedPlan(
 				// mutations; preserve the lock for offline reconciliation.
 				return
 			}
-			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute)
+			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opts.RecoveryTimeout)
 			defer cancel()
 			if err := recovery.RecoverFailure(recoveryCtx); err != nil {
 				resultErr = errors.Join(resultErr, fmt.Errorf("compensation failed: %w", err))
@@ -139,7 +173,10 @@ func ExecuteVerifiedPlan(
 	}
 	for _, step := range plan.Steps {
 		if err := ctx.Err(); err != nil {
-			return Result{OperationID: id, State: manager.Snapshot()}, err
+			if cancelErr := manager.CancelBetweenSteps(); cancelErr != nil {
+				return Result{OperationID: id, State: manager.Snapshot()}, errors.Join(err, cancelErr)
+			}
+			return Result{OperationID: id, State: manager.Snapshot()}, errors.Join(err, persist())
 		}
 		if err := manager.StartStep(step.Number); err != nil {
 			return Result{OperationID: id, State: manager.Snapshot()}, err

@@ -2,6 +2,7 @@ package dbbackup
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
 
 // ImportVerifiedDump implements V1's Docker MariaDB import primitive with
@@ -111,19 +113,32 @@ func ImportApprovedSQL(ctx context.Context, r Request, backup Result) error {
 	if err != nil {
 		return err
 	}
-	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "-T", "-e", "MYSQL_PWD",
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	name := "toolbox-sql-import-" + hex.EncodeToString(nonce[:])
+	label := "io.update-toolbox.import=" + name
+	args := []string{"compose", "-f", r.ComposeFile, "run", "--rm", "--no-deps", "--name", name, "--label", label, "-T", "-e", "MYSQL_PWD",
 		r.DatabaseService, client, "--binary-mode", "--user=" + r.Username, "--host=" + r.Host, "--port=" + r.Port, "--database=" + r.Database}
 	cmd := exec.CommandContext(ctx, docker, args...)
+	workflow.ConfigureLocalProcess(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+r.Password)
 	cmd.Stdin = input
 	cmd.Stdout = io.Discard
 	// Do not return SQL client output: it may contain customer data or secrets.
 	cmd.Stderr = io.Discard
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("MariaDB import failed; database may be partially changed and remote termination is unverified: %w", err)
+	if err := cmd.Run(); err != nil || ctx.Err() != nil {
+		// Kill only the uniquely labelled container created for this invocation.
+		// A Docker daemon request may still be in flight, so even successful
+		// cleanup is not proof of database consistency or remote writer safety.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		cleanupErr := cleanupImportContainer(cleanup, docker, label)
+		return fmt.Errorf("MariaDB import failed (%s); verify remote termination and database consistency: %w", name, errors.Join(err, ctx.Err(), cleanupErr, workflow.ErrExternalExecutionUncertain))
 	}
-	return ctx.Err()
+	return nil
 }
 
 type cancelReader struct {

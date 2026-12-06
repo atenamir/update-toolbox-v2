@@ -68,6 +68,10 @@ func BuildPlan(config runtimeconfig.Config, component string) (Plan, error) {
 	return plan, nil
 }
 
+// ConfigureLocalProcess applies the same bounded cancellation behavior to
+// internal host tool invocations. It does not prove remote process exit.
+func ConfigureLocalProcess(cmd *exec.Cmd) { configureProcess(cmd) }
+
 // Run executes a reviewed workflow from trusted configuration. Callers must
 // have already authenticated their bundle, verified versions (no downgrade),
 // created a complete backup, and acquired a durable lock. Do not expose this

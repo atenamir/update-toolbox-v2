@@ -94,9 +94,14 @@ func TestDockerOperationSnapshotRestoreIntegration(t *testing.T) {
 	if sql("SELECT COUNT(*) FROM records;") != "1" {
 		t.Fatal("SQL ran despite ineffective reconciliation")
 	}
-	// Only the fixture operator approves removal of this known disposable object.
+	// An unrelated object cannot authorize execution of the hook.
 	calls := 0
-	if err := RestoreDatabaseWithReconcile(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0", func(context.Context) error {
+	if err := RestoreDatabaseWithApprovedReconcile(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0", []string{"TABLE:BASE TABLE:6F74686572"}, func(context.Context) error { calls++; return nil }); err == nil || calls != 0 {
+		t.Fatal("unapproved migration hook executed")
+	}
+	// Only the fixture operator approves removal of this known disposable object.
+	approved := []string{"TABLE:BASE TABLE:" + strings.ToUpper(fmt.Sprintf("%x", "unexpected_migration"))}
+	if err := RestoreDatabaseWithApprovedReconcile(ctx, cfg, "baadbaan", "operation-fixture", "1.0.0", approved, func(context.Context) error {
 		calls++
 		sql("DROP TABLE unexpected_migration;")
 		return nil

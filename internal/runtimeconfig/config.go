@@ -19,6 +19,14 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
+	MigrationApprovals map[string]MigrationApproval `json:"migration_approvals,omitempty"`
+	AllowUnsignedLab   bool                         `json:"allow_unsigned_lab,omitempty"`
+	// RequireDeploymentChecks enables stricter real-host acceptance while
+	// retaining the staging-only execution boundary.
+	RequireDeploymentChecks    bool                `json:"require_deployment_checks,omitempty"`
+	InstallationRoots          map[string]string   `json:"installation_roots,omitempty"`
+	RecoveryTimeoutSeconds     int                 `json:"recovery_timeout_seconds,omitempty"`
+	OrganizationTimeoutSeconds int                 `json:"organization_timeout_seconds,omitempty"`
 	MinFreeSpaceMiB            int                 `json:"min_free_space_mib,omitempty"`
 	UpdateTimeoutSeconds       int                 `json:"update_timeout_seconds,omitempty"`
 	LogFile                    string              `json:"log_file,omitempty"`
@@ -146,6 +154,8 @@ func Load(path string) (Config, error) {
 		{"TOOLBOX_LOG_MAX_SIZE_MB", &c.LogMaxSizeMB},
 		{"TOOLBOX_LOG_MAX_BACKUPS", &c.LogMaxBackups},
 		{"TOOLBOX_UPDATE_TIMEOUT_SECONDS", &c.UpdateTimeoutSeconds},
+		{"TOOLBOX_RECOVERY_TIMEOUT_SECONDS", &c.RecoveryTimeoutSeconds},
+		{"TOOLBOX_ORGANIZATION_TIMEOUT_SECONDS", &c.OrganizationTimeoutSeconds},
 		{"TOOLBOX_MIN_FREE_SPACE_MIB", &c.MinFreeSpaceMiB},
 	} {
 		if raw, ok := os.LookupEnv(item.name); ok {
@@ -179,7 +189,41 @@ func (c Config) UpdateTimeout() time.Duration {
 	return time.Duration(c.UpdateTimeoutSeconds) * time.Second
 }
 
+func (c Config) RecoveryTimeout() time.Duration {
+	if c.RecoveryTimeoutSeconds == 0 {
+		return 30 * time.Minute
+	}
+	return time.Duration(c.RecoveryTimeoutSeconds) * time.Second
+}
+func (c Config) OrganizationTimeout() time.Duration {
+	if c.OrganizationTimeoutSeconds == 0 {
+		return 20 * time.Minute
+	}
+	return time.Duration(c.OrganizationTimeoutSeconds) * time.Second
+}
 func (c Config) Validate() error {
+	if err := c.validateMigrationApprovals(); err != nil {
+		return err
+	}
+	if c.AllowUnsignedLab && (!c.StagingExecution || c.RequireBundleSignature || c.BundlePublicKey != "" || c.RequireDeploymentChecks || c.StagingNativeServiceBackup || len(c.InstallationRoots) > 0) {
+		return fmt.Errorf("unsigned execution is restricted to explicit isolated adapter-only lab")
+	}
+	if c.RequireDeploymentChecks && (!c.StagingExecution || c.Target.OS != "linux" || !c.RequireBundleSignature || c.BundlePublicKey == "") {
+		return fmt.Errorf("deployment acceptance requires signed Linux staging execution")
+	}
+	for component, root := range c.InstallationRoots {
+		switch component {
+		case "baadbaan", "technical", "docker", "toolbox", "discovery":
+		default:
+			return fmt.Errorf("unknown installation root component %q", component)
+		}
+		if c.Target.OS != "linux" || !path.IsAbs(root) || path.Clean(root) != root || root == "/" || strings.ContainsAny(root, "\\\x00\r\n") {
+			return fmt.Errorf("invalid installation root for %q", component)
+		}
+	}
+	if c.RecoveryTimeoutSeconds < 0 || c.RecoveryTimeoutSeconds > 86400 || c.OrganizationTimeoutSeconds < 0 || c.OrganizationTimeoutSeconds > 86400 {
+		return fmt.Errorf("operation timeout must be at most 86400 seconds")
+	}
 	if c.MinFreeSpaceMiB < 0 || c.MinFreeSpaceMiB > 1048576 {
 		return fmt.Errorf("invalid minimum free disk space")
 	}

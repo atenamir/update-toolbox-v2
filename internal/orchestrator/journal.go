@@ -68,7 +68,7 @@ func validateRecordedState(s ExecutionSnapshot) error {
 		return errors.New("invalid execution snapshot")
 	}
 	switch s.Status {
-	case ExecutionPending, ExecutionRunning, ExecutionSucceeded, ExecutionFailed:
+	case ExecutionPending, ExecutionRunning, ExecutionSucceeded, ExecutionFailed, ExecutionCancelled:
 	default:
 		return fmt.Errorf("invalid execution status %q", s.Status)
 	}
@@ -122,6 +122,10 @@ func validateRecordedState(s ExecutionSnapshot) error {
 		// and there is no currently running step. This is a valid checkpoint.
 		if failed != 0 || (running == 0 && (s.Steps[0].Status != StatusSucceeded || last == StatusSucceeded)) {
 			return errors.New("invalid running execution")
+		}
+	case ExecutionCancelled:
+		if running != 0 || failed != 0 || last == StatusSucceeded {
+			return errors.New("invalid cancelled execution")
 		}
 	case ExecutionFailed:
 		if failed != 1 {
@@ -287,3 +291,6 @@ func NewOperationID() (string, error) {
 	}
 	return hex.EncodeToString(id[:]), nil
 }
+
+// ValidOperationID validates a server-generated operation identifier.
+func ValidOperationID(id string) bool { return validOperationID(id) }

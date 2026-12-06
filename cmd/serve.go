@@ -81,10 +81,10 @@ func newServeCmd() *cobra.Command {
 				if err == http.ErrServerClosed {
 					err = nil
 				}
-				return errors.Join(err, shutdownServer(server, handler, loaded.StagingExecution))
+				return errors.Join(err, shutdownServer(server, handler, loaded))
 			case <-cmd.Context().Done():
 				stopHost()
-				return shutdownServer(server, handler, loaded.StagingExecution)
+				return shutdownServer(server, handler, loaded)
 			}
 		},
 	}
@@ -93,10 +93,10 @@ func newServeCmd() *cobra.Command {
 	return cmd
 }
 
-func shutdownServer(server *http.Server, handler http.Handler, staging bool) error {
+func shutdownServer(server *http.Server, handler http.Handler, cfg runtimeconfig.Config) error {
 	timeout := 10 * time.Second
-	if staging {
-		timeout = 35 * time.Minute
+	if cfg.StagingExecution {
+		timeout = max(cfg.RecoveryTimeout(), cfg.OrganizationTimeout()) + 5*time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
