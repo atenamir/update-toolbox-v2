@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -84,6 +85,7 @@ func newSelfUpdateCmd() *cobra.Command {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		if !recovery{if err:=application.CheckUnresolvedOrganization(cfg);err!=nil{return err}}
 		target, err := os.Executable()
 		if err != nil {
 			return err

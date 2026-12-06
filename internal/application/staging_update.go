@@ -51,6 +51,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	if err := cfg.Validate(); err != nil {
 		return zero, err
 	}
+	if cfg.BundlePublicKey==""&&!cfg.AllowUnsignedLab{return zero,errors.New("signed update required; unsigned execution is isolated lab only")}
 	ctx, cancel := context.WithTimeout(ctx, cfg.UpdateTimeout())
 	defer cancel()
 	if err := selfupdate.CheckRunningBinary(); err != nil {
@@ -135,7 +136,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	phase = "Preflight"
 	request := PreflightRequest{BundlePath: snapshot, VersionFiles: map[string]string{}}
 	for _, part := range manifest.Components {
-		if cfg.RequireBundleSignature {
+		if cfg.BundlePublicKey!="" {
 			inner, err := patch.ReadVerifiedPatchManifestContext(ctx, filepath.Join(artifactDir, filepath.FromSlash(part.Archive)))
 			if err != nil {
 				return zero, err
@@ -197,6 +198,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	for _, component := range affected {
 		part, willChange := changed[component]
 		if cfg.RequireDeploymentChecks {
+			if willChange&&component=="toolbox"{return zero,errors.New("live Toolbox replacement requires independent supervised activation; integrated handoff not accepted")}
 			if willChange && cfg.InstallationRoots[component] == "" {
 				return zero, fmt.Errorf("installation root required for %q", component)
 			}
@@ -326,7 +328,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	}
 	phase = "Update execution"
 	log.event("INFO", "Update started ...")
-	result, err := engine.ExecuteVerifiedPlanWithOptions(ctx, journal, plan, runner, engine.Options{RecoveryTimeout: cfg.RecoveryTimeout(), OperationID: s.OperationID})
+	result, err := engine.ExecuteVerifiedPlanWithOptions(ctx, journal, plan, runner, engine.Options{RecoveryTimeout:cfg.RecoveryTimeout(),OperationID:s.OperationID,BeforeStart:func()error{return CheckUnresolvedOrganization(cfg)}})
 	retain = result.OperationID != ""
 	if !retain {
 		return StagingUpdateResult{Result: result}, err

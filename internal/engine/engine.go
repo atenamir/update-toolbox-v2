@@ -54,6 +54,8 @@ func ExecuteVerifiedPlan(ctx context.Context, journal *orchestrator.Journal, pla
 
 type Options struct {
 	RecoveryTimeout time.Duration
+	// BeforeStart runs under the common operation lock, before journal publication.
+	BeforeStart func()error
 	// OperationID is reserved by a trusted server before accepting an async job.
 	OperationID string
 }
@@ -100,6 +102,7 @@ func ExecuteVerifiedPlanWithOptions(
 		}
 	}()
 
+	if opts.BeforeStart!=nil{if err:=opts.BeforeStart();err!=nil{return zero,err}}
 	// Fail closed on ANY previous journal until an operator has inspected and
 	// archived the previous operation under an explicit recovery procedure.
 	if oldID, old, err := journal.Load(); err == nil {

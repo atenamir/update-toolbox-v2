@@ -19,6 +19,7 @@ import (
 
 // Config is shared by the CLI and future HTTP API. No command is executed by loading it.
 type Config struct {
+	AllowUnsignedLab bool `json:"allow_unsigned_lab,omitempty"`
 	// RequireDeploymentChecks enables stricter real-host acceptance while
 	// retaining the staging-only execution boundary.
 	RequireDeploymentChecks    bool                `json:"require_deployment_checks,omitempty"`
@@ -200,6 +201,9 @@ func (c Config) OrganizationTimeout() time.Duration {
 	return time.Duration(c.OrganizationTimeoutSeconds) * time.Second
 }
 func (c Config) Validate() error {
+	if c.AllowUnsignedLab&&(!c.StagingExecution||c.RequireBundleSignature||c.BundlePublicKey!=""||c.RequireDeploymentChecks||c.StagingNativeServiceBackup||len(c.InstallationRoots)>0){
+		return fmt.Errorf("unsigned execution is restricted to explicit isolated adapter-only lab")
+	}
 	if c.RequireDeploymentChecks && (!c.StagingExecution || c.Target.OS != "linux" || !c.RequireBundleSignature || c.BundlePublicKey == "") {
 		return fmt.Errorf("deployment acceptance requires signed Linux staging execution")
 	}

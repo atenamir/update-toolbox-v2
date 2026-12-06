@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"time"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
@@ -231,15 +230,7 @@ func RunOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID, actio
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return p, err
 	}
-	for _, kind := range []string{"backup", "restore"} {
-		prev, err := OrganizationStatus(cfg, strconv.FormatUint(id, 10), kind)
-		if err == nil && (prev.Status == "running" || prev.Status == "uncertain") {
-			return p, errors.New("previous organization operation requires offline reconciliation")
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return p, err
-		}
-	}
+	if err:=CheckUnresolvedOrganization(cfg);err!=nil{return p,err}
 	db, err := openOrganizationDB(cfg)
 	if err != nil {
 		return p, err
