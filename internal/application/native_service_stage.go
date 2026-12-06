@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/atenamir/update-toolbox-v2/internal/servicebackup"
 	"github.com/atenamir/update-toolbox-v2/internal/dbbackup"
+	"github.com/atenamir/update-toolbox-v2/internal/servicebackup"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
 
@@ -95,7 +95,9 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 					return r.checkNativeWriterFence(ctx, component)
 				}
 			}
-			if r.strictDeployment{return servicebackup.RestoreDatabaseWithApprovedReconcile(ctx,cfg,component,r.operationID,r.sources[component],r.migrationApprovals[component].Objects,reconcile)}
+			if r.strictDeployment {
+				return servicebackup.RestoreDatabaseWithApprovedReconcile(ctx, cfg, component, r.operationID, r.sources[component], r.migrationApprovals[component].Objects, reconcile)
+			}
 			return servicebackup.RestoreDatabaseWithReconcile(ctx, cfg, component, r.operationID, r.sources[component], reconcile)
 		}); err != nil {
 			return err
@@ -160,4 +162,6 @@ func (r *stagingRunner) checkNativeWriterFence(ctx context.Context, component st
 	return nil
 }
 
-func validateApprovedMigrationObjects(objects []string)error{return (dbbackup.Inventory{Objects:objects}).Validate()}
+func validateApprovedMigrationObjects(objects []string) error {
+	return (dbbackup.Inventory{Objects: objects}).Validate()
+}

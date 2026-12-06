@@ -188,7 +188,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		workspace: dir, protectedPaths: cfg.ProtectedPaths,
 		archives: map[string]componentArchiveIdentity{}, versionFiles: map[string]string{},
 		installationRoots: cfg.InstallationRoots, strictDeployment: cfg.RequireDeploymentChecks,
-		migrationApprovals:map[string]runtimeconfig.MigrationApproval{},
+		migrationApprovals: map[string]runtimeconfig.MigrationApproval{},
 	}
 	if cfg.StagingNativeServiceBackup {
 		runner.nativeConfig = &cfg
@@ -238,12 +238,18 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			runner.targets[component] = installed.String()
 		}
 		if cfg.RequireDeploymentChecks {
-			if approval,ok:=cfg.MigrationApprovals[component];ok && willChange {
-				if approval.FromVersion!=runner.sources[component]||approval.ToVersion!=runner.targets[component]{return zero,fmt.Errorf("migration approval release pair mismatch for %q",component)}
-				if err:=validateApprovedMigrationObjects(approval.Objects);err!=nil{return zero,err}
-				runner.migrationApprovals[component]=approval
+			if approval, ok := cfg.MigrationApprovals[component]; ok && willChange {
+				if approval.FromVersion != runner.sources[component] || approval.ToVersion != runner.targets[component] {
+					return zero, fmt.Errorf("migration approval release pair mismatch for %q", component)
+				}
+				if err := validateApprovedMigrationObjects(approval.Objects); err != nil {
+					return zero, err
+				}
+				runner.migrationApprovals[component] = approval
 			}
-			if _,hook:=cfg.Commands[component+".schema-reconcile"];hook&&willChange&&runner.migrationApprovals[component].FromVersion==""{return zero,fmt.Errorf("schema reconciliation requires exact migration object approval for %q",component)}
+			if _, hook := cfg.Commands[component+".schema-reconcile"]; hook && willChange && runner.migrationApprovals[component].FromVersion == "" {
+				return zero, fmt.Errorf("schema reconciliation requires exact migration object approval for %q", component)
+			}
 		}
 		componentDir := filepath.Join(dir, component)
 		if err := os.Mkdir(componentDir, 0700); err != nil {
@@ -374,8 +380,8 @@ type stagingRunner struct {
 	protectedPaths             map[string][]string
 	archives                   map[string]componentArchiveIdentity
 	installationRoots          map[string]string
-	strictDeployment bool
-	migrationApprovals map[string]runtimeconfig.MigrationApproval
+	strictDeployment           bool
+	migrationApprovals         map[string]runtimeconfig.MigrationApproval
 }
 
 func (r *stagingRunner) ObserveProgress(result engine.Result) {
