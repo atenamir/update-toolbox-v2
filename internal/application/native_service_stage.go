@@ -98,7 +98,9 @@ func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, pla
 		}); err != nil {
 			return err
 		}
-		if err:=r.checkNativeWriterFence(ctx,component);err!=nil{return err}
+		if err := r.checkNativeWriterFence(ctx, component); err != nil {
+			return err
+		}
 		return workflow.Run(ctx, restoredPlan, nil)
 	default:
 		return workflow.Run(ctx, plan, nil)
