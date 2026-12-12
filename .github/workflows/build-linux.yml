@@ -1,0 +1,68 @@
+name: Build Update Toolbox V2
+
+on:
+  push:
+    branches:
+      - develop
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Golang
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check Go Version
+        run: go version
+
+      - name: Download Dependencies
+        run: go mod download
+
+      - name: Verify Dependencies
+        run: go mod verify
+
+      - name: Static Analysis
+        run: go vet ./...
+
+      - name: Run Tests
+        run: go test ./...
+
+      - name: Build Linux Binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p dist
+          go build -trimpath -o dist/update-toolbox .
+
+      - name: Verify Binary
+        run: |
+          ./dist/update-toolbox version
+          ./dist/update-toolbox patch --help
+
+      - name: Generate Checksum
+        run: |
+          cd dist
+          sha256sum update-toolbox > SHA256SUMS
+
+      - name: Upload Binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-toolbox-linux-amd64
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
