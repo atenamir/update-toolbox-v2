@@ -37,3 +37,11 @@ full-update journal is still present. An unresolved or corrupt full-update
 journal still blocks clearance. Legacy unbound locks are not retroactively
 guessed. Clearing a lock never reconciles tenant data; unresolved progress
 continues to block mutations until verified separately.
+
+## Build security gate
+
+The first R4 scan (run 49542308533) reported GO-2026-7052 in the
+Go 1.26.11 standard library, fixed in 1.26.12 according to the scanner.
+The module now requires 1.26.12. The scanner remains mandatory;
+a successful audit of the rebuilt revision is required before publication.
+The distro matrix also executes the new init command in isolated containers.

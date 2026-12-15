@@ -38,6 +38,16 @@ printf 'v1.0.0\n' > "$work/install/version.txt"
 docker run --rm --network none --mount "type=bind,src=$work,dst=/fixture,readonly" \
   --env "EXPECTED_FAMILY=$family" --entrypoint /bin/sh "$image" -ec '
   /fixture/toolbox version
+  mkdir -p /tmp/customer-fixture/baadbaan_new /tmp/customer-fixture/services/update-toolbox
+  touch /tmp/customer-fixture/docker-compose.yml
+  /fixture/toolbox init --root /tmp/customer-fixture --output /tmp/customer-fixture/runtime.json > /tmp/customer-fixture/discovery.json
+  grep -q "\"ready_for_update\": false" /tmp/customer-fixture/discovery.json
+  grep -q "\"family\": \"$EXPECTED_FAMILY\"" /tmp/customer-fixture/discovery.json
+  /fixture/toolbox config --file /tmp/customer-fixture/runtime.json check-host
+  if /fixture/toolbox init --root /tmp/customer-fixture --output /tmp/customer-fixture/runtime.json; then
+    echo "existing config overwritten" >&2
+    exit 1
+  fi
   TOOLBOX_TARGET_OS=linux TOOLBOX_TARGET_ARCH=amd64 TOOLBOX_LINUX_FAMILY="$EXPECTED_FAMILY" /fixture/toolbox config check-host
   /fixture/toolbox patch bundle-target-check /fixture/bundle.tar.gz
   /fixture/toolbox patch bundle-preflight /fixture/bundle.tar.gz --version-file baadbaan=/fixture/install/version.txt
