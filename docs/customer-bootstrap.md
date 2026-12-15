@@ -1,18 +1,24 @@
 # Customer bootstrap (R4 foundation)
 
 `update-toolbox init` is read-only discovery. It reports OS, CPU architecture,
-V1-layout component candidates, possible version filenames, Compose files and
-available executable paths. Use `--root` for a non-default installation path.
-It never executes Docker or Supervisor, reads credentials or treats a candidate
-as an approved source release. It never follows symlink candidates.
+Linux distribution/family, canonical V1-layout component and storage roots,
+possible version filenames, persistent backup candidates, free disk capacity,
+Compose services, running services, Supervisor/Systemd state and available
+external tools. Read-only commands have a shared timeout and bounded output.
+Use `--root` for a non-default installation path. It never reads credentials,
+database rows, version-file contents or treats a candidate as an approved
+source release. It never follows symlink candidates.
 
 `update-toolbox init --output /existing/private/config/runtime.json` publishes
 a new private runtime JSON without overwriting existing files. The parent must
-exist. The generated target is Linux plus detected architecture, not a distro
-pin. State, bundles and durable backups use /var/lib/update-toolbox; directories
-are not created automatically. The configuration is intentionally non-executing:
-no approved versions, root bindings, signing keys or commands are invented.
-A discovery report always has ready_for_update=false.
+exist. The generated target includes the detected Linux family/distribution
+without requiring a distro-specific build. Canonical component roots and
+unambiguous version-file paths are copied as candidates; version values are
+never guessed. State, bundles and durable backups use /var/lib/update-toolbox;
+directories are not created automatically. The configuration is intentionally
+non-executing: no signing key, database credential, commands or workflows are
+invented. `ready_for_configuration` means discovery is unambiguous, not that
+update execution is authorized.
 
 ## Remaining release gates
 
