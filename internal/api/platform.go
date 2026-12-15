@@ -148,7 +148,7 @@ func registerPlatformRoutes(mux *http.ServeMux, host context.Context, service ap
 				// conservatively reported as interrupted.
 				_ = application.SavePlatformReceipt(cfg, p)
 			}
-			result, runErr := local.RunStagingUpdate(ctx, cfg, scoped.BundlePath)
+			result, runErr := local.RunUpdate(ctx, cfg, scoped.BundlePath)
 			if result.OperationID != "" {
 				p.OperationID = result.OperationID
 				p.Progress = result.State.Progress()

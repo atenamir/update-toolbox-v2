@@ -24,6 +24,7 @@ from failed update operations.`,
 	rootCmd.AddCommand(newConfigCmd())
 	rootCmd.AddCommand(newInitCmd())
 	rootCmd.AddCommand(newPatchCmd())
+	rootCmd.AddCommand(newProductionUpdateCmd())
 	rootCmd.AddCommand(newServeCmd())
 	rootCmd.AddCommand(newWorkflowCmd())
 	rootCmd.AddCommand(newOperationCmd())

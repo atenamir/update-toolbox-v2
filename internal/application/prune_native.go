@@ -32,8 +32,8 @@ func PruneNativeSnapshots(ctx context.Context, cfg runtimeconfig.Config, keep in
 }
 
 func pruneNativeSnapshots(ctx context.Context, cfg runtimeconfig.Config, keep int, age time.Duration, apply bool, now time.Time) (result []NativePruneCandidate, resultErr error) {
-	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution || cfg.DurableBackupDir == "" || keep < 1 || age < 24*time.Hour {
-		return nil, errors.New("private Linux staging backup inventory and minimum retention required")
+	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() || cfg.DurableBackupDir == "" || keep < 1 || age < 24*time.Hour {
+		return nil, errors.New("private Linux backup inventory and minimum retention required")
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err

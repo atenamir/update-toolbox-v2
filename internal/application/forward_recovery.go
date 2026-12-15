@@ -17,8 +17,8 @@ import (
 // public read-only health probes. A failed operation is not rewritten as
 // successful. This is intentionally separate from compensation.
 func ReconcileForwardStaging(ctx context.Context, cfg runtimeconfig.Config, id string) (resultErr error) {
-	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution {
-		return errors.New("forward reconciliation requires Linux staging configuration")
+	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
+		return errors.New("forward reconciliation requires an explicit Linux execution configuration")
 	}
 	if err := cfg.Validate(); err != nil {
 		return err

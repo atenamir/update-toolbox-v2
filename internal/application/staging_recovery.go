@@ -172,8 +172,12 @@ func readRecoveryPlan(root *os.Root, name string) (recoveryPlan, error) {
 // A stale lock is deliberately not removed here: an operator must first
 // establish that the old process and its external commands are stopped.
 func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id string) (resultErr error) {
-	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution {
-		return errors.New("recovery requires explicit Linux staging configuration")
+	return RecoverOperation(ctx, cfg, id)
+}
+
+func RecoverOperation(ctx context.Context, cfg runtimeconfig.Config, id string) (resultErr error) {
+	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
+		return errors.New("recovery requires an explicit Linux execution configuration")
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -218,7 +222,7 @@ func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id s
 	if p.StrictDeployment != cfg.RequireDeploymentChecks {
 		return errors.New("deployment acceptance mode changed since operation")
 	}
-	if (p.NativeBackupDir != "") != cfg.StagingNativeServiceBackup {
+	if (p.NativeBackupDir != "") != cfg.NativeBackupsEnabled() {
 		return errors.New("native backup mode changed since operation")
 	}
 	if p.NativeBackupDir != "" {
@@ -318,8 +322,12 @@ func findRecoveryWorkspace(stateDir, id string) (p recoveryPlan, workspace strin
 // an operator's independent health inspection. It preserves the failed
 // execution in a distinct archive instead of rewriting history.
 func ReconcileStagingOperation(cfg runtimeconfig.Config, id string) (resultErr error) {
-	if runtime.GOOS != "linux" || !cfg.StagingExecution {
-		return errors.New("reconciliation requires Linux staging configuration")
+	return ReconcileOperation(cfg, id)
+}
+
+func ReconcileOperation(cfg runtimeconfig.Config, id string) (resultErr error) {
+	if runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
+		return errors.New("reconciliation requires an explicit Linux execution configuration")
 	}
 	if err := cfg.Validate(); err != nil {
 		return err

@@ -23,8 +23,8 @@ func (c Config) validateOrganization() error {
 	if o.MaxSnapshotMiB < 0 || o.MaxSnapshotMiB > 256 || o.MaxRows < 0 || o.MaxRows > 1000000 {
 		return errors.New("invalid organization snapshot limits")
 	}
-	if !c.StagingExecution || c.Target.OS != "linux" || c.StateDir == "" || c.DurableBackupDir == "" {
-		return errors.New("organization operations require explicit Linux staging and durable directories")
+	if !c.ExecutionEnabled() || c.Target.OS != "linux" || c.StateDir == "" || c.DurableBackupDir == "" {
+		return errors.New("organization operations require explicit Linux execution and durable directories")
 	}
 	if !validPasswordEnv.MatchString(o.DSNEnv) || len(o.Tables) == 0 || len(o.Tables) > 256 {
 		return errors.New("organization DSN environment and approved table scope required")

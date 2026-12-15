@@ -63,8 +63,8 @@ func newSelfUpdateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if !cfg.StagingExecution || cfg.StateDir == "" || cfg.BundlePublicKey == "" {
-			return errors.New("signed Linux staging configuration required")
+		if !cfg.ExecutionEnabled() || cfg.StateDir == "" || cfg.BundlePublicKey == "" {
+			return errors.New("signed Linux execution configuration required")
 		}
 		if err := runtimeconfig.Compatible(cfg.Target, runtimeconfig.DetectHost()); err != nil {
 			return err

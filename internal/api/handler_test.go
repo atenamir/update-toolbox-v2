@@ -164,6 +164,40 @@ func TestStagingMutationTokenIsSeparate(t *testing.T) {
 	}
 }
 
+func TestProductionAPIUsesGenericUpdateRouteOnly(t *testing.T) {
+	cfg := runtimeconfig.Default()
+	cfg.Target = runtimeconfig.Target{OS: "linux", Arch: "amd64"}
+	cfg.BackupDir = "/tmp"
+	cfg.StateDir = "/var/lib/update-toolbox/state"
+	cfg.BundleRoot = "/var/lib/update-toolbox/bundles"
+	cfg.DurableBackupDir = "/var/lib/update-toolbox/backups"
+	cfg.BundlePublicKey = strings.Repeat("01", 32)
+	cfg.RequireBundleSignature = true
+	cfg.RequireDeploymentChecks = true
+	cfg.NativeServiceBackup = true
+	cfg.ProductionExecution = true
+	read := "read-token-with-sufficient-length"
+	write := "write-token-with-sufficient-length"
+	handler, err := NewHandlerWithMutationToken(application.Service{}, read, write, &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/update", strings.NewReader("{}"))
+	request.Header.Set("Authorization", "Bearer "+read)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("read token authorized production update: %d", response.Code)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/v1/staging/update", strings.NewReader("{}"))
+	request.Header.Set("Authorization", "Bearer "+write)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("staging route exposed in production: %d", response.Code)
+	}
+}
+
 func TestStagingFailureResponsePreservesOperationIDWithoutLeakingDetails(t *testing.T) {
 	for _, id := range []string{"operation123", ""} {
 		result := application.StagingUpdateResult{

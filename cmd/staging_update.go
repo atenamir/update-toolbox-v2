@@ -45,3 +45,43 @@ func newStagingUpdateCmd() *cobra.Command {
 	command.Flags().BoolVar(&ack, "ack-staging", false, "Acknowledge disposable staging environment")
 	return command
 }
+
+func newProductionUpdateCmd() *cobra.Command {
+	var configPath string
+	var acknowledge, showProgress bool
+	command := &cobra.Command{
+		Use:   "update <bundle>",
+		Short: "Execute a signed, production-admitted multi-component update",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !acknowledge {
+				return errors.New("--ack-production required")
+			}
+			cfg, err := runtimeconfig.Load(configPath)
+			if err != nil {
+				return err
+			}
+			if !cfg.ProductionExecution {
+				return errors.New("runtime configuration does not enable production execution")
+			}
+			service := application.Service{}
+			var display *updateTable
+			if showProgress {
+				display = newUpdateTable(cmd.ErrOrStderr())
+				service.Log = display.WriteLine
+			}
+			result, err := service.RunUpdate(cmd.Context(), cfg, args[0])
+			if display != nil {
+				display.Close()
+			}
+			if result.OperationID != "" {
+				return errors.Join(err, json.NewEncoder(cmd.OutOrStdout()).Encode(result))
+			}
+			return err
+		},
+	}
+	command.Flags().StringVar(&configPath, "config", "", "Trusted production runtime configuration")
+	command.Flags().BoolVar(&showProgress, "progress", true, "Display durable step progress on stderr")
+	command.Flags().BoolVar(&acknowledge, "ack-production", false, "Acknowledge production mutation and verified recovery prerequisites")
+	return command
+}

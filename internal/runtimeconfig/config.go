@@ -35,6 +35,8 @@ type Config struct {
 	Organization               *OrganizationConfig `json:"organization,omitempty"`
 	StagingNativeServiceBackup bool                `json:"staging_native_service_backup,omitempty"`
 	StagingExecution           bool                `json:"staging_execution,omitempty"`
+	NativeServiceBackup        bool                `json:"native_service_backup,omitempty"`
+	ProductionExecution        bool                `json:"production_execution,omitempty"`
 	BundlePublicKey            string              `json:"bundle_public_key,omitempty"`
 	RequireBundleSignature     bool                `json:"require_bundle_signature,omitempty"`
 
@@ -201,15 +203,33 @@ func (c Config) OrganizationTimeout() time.Duration {
 	}
 	return time.Duration(c.OrganizationTimeoutSeconds) * time.Second
 }
+
+func (c Config) ExecutionEnabled() bool {
+	return c.StagingExecution || c.ProductionExecution
+}
+
+func (c Config) NativeBackupsEnabled() bool {
+	return c.StagingNativeServiceBackup || c.NativeServiceBackup
+}
+
 func (c Config) Validate() error {
 	if err := c.validateMigrationApprovals(); err != nil {
 		return err
 	}
+	if c.StagingExecution && c.ProductionExecution {
+		return fmt.Errorf("staging_execution and production_execution are mutually exclusive")
+	}
+	if c.StagingNativeServiceBackup && c.NativeServiceBackup {
+		return fmt.Errorf("staging and production native backup modes are mutually exclusive")
+	}
 	if c.AllowUnsignedLab && (!c.StagingExecution || c.RequireBundleSignature || c.BundlePublicKey != "" || c.RequireDeploymentChecks || c.StagingNativeServiceBackup || len(c.InstallationRoots) > 0) {
 		return fmt.Errorf("unsigned execution is restricted to explicit isolated adapter-only lab")
 	}
-	if c.RequireDeploymentChecks && (!c.StagingExecution || c.Target.OS != "linux" || !c.RequireBundleSignature || c.BundlePublicKey == "") {
-		return fmt.Errorf("deployment acceptance requires signed Linux staging execution")
+	if c.RequireDeploymentChecks && (!c.ExecutionEnabled() || c.Target.OS != "linux" || !c.RequireBundleSignature || c.BundlePublicKey == "") {
+		return fmt.Errorf("deployment acceptance requires signed Linux execution")
+	}
+	if c.ProductionExecution && (!c.RequireDeploymentChecks || !c.NativeServiceBackup || !c.RequireBundleSignature || c.BundlePublicKey == "" || c.StateDir == "" || c.DurableBackupDir == "" || c.BundleRoot == "") {
+		return fmt.Errorf("production execution requires deployment checks, signed bundles, native backups, and persistent state, bundle and backup directories")
 	}
 	for component, root := range c.InstallationRoots {
 		switch component {
@@ -238,6 +258,9 @@ func (c Config) Validate() error {
 	}
 	if c.StagingNativeServiceBackup && (!c.StagingExecution || c.DurableBackupDir == "" || c.Target.OS != "linux") {
 		return fmt.Errorf("native service backup requires explicit Linux staging mode and durable_backup_dir")
+	}
+	if c.NativeServiceBackup && (!c.ProductionExecution || c.DurableBackupDir == "" || c.Target.OS != "linux") {
+		return fmt.Errorf("native service backup requires explicit Linux production mode and durable_backup_dir")
 	}
 	if c.RequireBundleSignature && c.BundlePublicKey == "" {
 		return fmt.Errorf("require_bundle_signature needs a trusted bundle_public_key")

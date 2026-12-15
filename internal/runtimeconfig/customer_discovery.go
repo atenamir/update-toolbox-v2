@@ -425,7 +425,7 @@ func cloneStringMap(source map[string]string) map[string]string {
 // WriteBootstrapConfig publishes a private file without replacing an existing
 // configuration, including a symlink. The caller creates the parent directory.
 func WriteBootstrapConfig(output string, cfg Config) error {
-	if cfg.StagingExecution || cfg.RequireDeploymentChecks || cfg.StagingNativeServiceBackup ||
+	if cfg.ExecutionEnabled() || cfg.RequireDeploymentChecks || cfg.NativeBackupsEnabled() ||
 		cfg.AllowUnsignedLab || len(cfg.Commands) != 0 || len(cfg.Workflows) != 0 ||
 		cfg.BundlePublicKey != "" || cfg.RequireBundleSignature || len(cfg.Services) != 0 || cfg.Organization != nil {
 		return errors.New("bootstrap configuration must not authorize execution")

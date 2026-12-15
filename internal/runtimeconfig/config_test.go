@@ -142,3 +142,47 @@ func TestNativeServiceBackupRequiresExplicitDurableStaging(t *testing.T) {
 		t.Fatal("native backup without staging and durable path accepted")
 	}
 }
+
+func validProductionConfig() Config {
+	cfg := Default()
+	cfg.Target = Target{OS: "linux", Arch: "amd64"}
+	cfg.BackupDir = "/tmp"
+	cfg.StateDir = "/var/lib/update-toolbox/state"
+	cfg.BundleRoot = "/var/lib/update-toolbox/bundles"
+	cfg.DurableBackupDir = "/var/lib/update-toolbox/backups"
+	cfg.BundlePublicKey = strings.Repeat("01", 32)
+	cfg.RequireBundleSignature = true
+	cfg.RequireDeploymentChecks = true
+	cfg.NativeServiceBackup = true
+	cfg.ProductionExecution = true
+	return cfg
+}
+
+func TestProductionExecutionAdmissionIsFailClosed(t *testing.T) {
+	valid := validProductionConfig()
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid production admission rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*Config){
+		"deployment checks": func(c *Config) { c.RequireDeploymentChecks = false },
+		"native backup":     func(c *Config) { c.NativeServiceBackup = false },
+		"signature":         func(c *Config) { c.RequireBundleSignature = false },
+		"state":             func(c *Config) { c.StateDir = "" },
+		"bundle inventory":  func(c *Config) { c.BundleRoot = "" },
+		"durable backup":    func(c *Config) { c.DurableBackupDir = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := valid
+
+			mutate(&cfg)
+			if err := cfg.Validate(); err == nil {
+				t.Fatal("incomplete production admission accepted")
+			}
+		})
+	}
+	invalid := valid
+	invalid.StagingExecution = true
+	if err := invalid.Validate(); err == nil {
+		t.Fatal("simultaneous staging and production modes accepted")
+	}
+}

@@ -43,8 +43,8 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 		return nil, errors.New("server context required")
 	}
 	jobs := &platformJobs{}
-	if cfg != nil && cfg.StagingExecution && (len(mutationToken) < 24 || mutationToken == token) {
-		return nil, errors.New("staging API requires a distinct mutation token of at least 24 characters")
+	if cfg != nil && cfg.ExecutionEnabled() && (len(mutationToken) < 24 || mutationToken == token) {
+		return nil, errors.New("mutation API requires a distinct token of at least 24 characters")
 	}
 	if strings.TrimSpace(token) == "" {
 		return nil, fmt.Errorf("nonempty API bearer token is required")
@@ -95,6 +95,8 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 		mode := "read-only"
 		if cfg != nil && cfg.StagingExecution {
 			mode = "staging"
+		} else if cfg != nil && cfg.ProductionExecution {
+			mode = "production"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "mode": mode})
 	})
@@ -146,14 +148,14 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 		if err := cfg.Validate(); err != nil {
 			return nil, fmt.Errorf("invalid API workflow configuration: %w", err)
 		}
-		if cfg.StagingExecution {
+		if cfg.ExecutionEnabled() {
 			if cfg.RequireBundleSignature && cfg.BundlePublicKey != "" && cfg.BundleRoot != "" && cfg.StateDir != "" {
 				registerPlatformRoutes(mux, host, service, *cfg, jobs, authenticate, func(w http.ResponseWriter, r *http.Request) bool { return authenticateToken(w, r, mutationToken) }, admit, func() { <-heavy }, setCancel)
 			}
 			if cfg.Organization != nil {
 				registerOrganization(mux, *cfg, func(w http.ResponseWriter, r *http.Request) bool { return authenticateToken(w, r, mutationToken) }, admit, func() { <-heavy })
 			}
-			mux.HandleFunc("POST /v1/staging/update", func(w http.ResponseWriter, r *http.Request) {
+			updateHandler := func(w http.ResponseWriter, r *http.Request) {
 				if !authenticateToken(w, r, mutationToken) {
 					return
 				}
@@ -200,9 +202,13 @@ func NewHandlerWithContext(host context.Context, service application.Service, to
 					return
 				}
 				defer cleanup()
-				result, err := service.RunStagingUpdate(ctx, *cfg, scoped.BundlePath)
+				result, err := service.RunUpdate(ctx, *cfg, scoped.BundlePath)
 				writeStagingUpdateResponse(w, result, err)
-			})
+			}
+			mux.HandleFunc("POST /v1/update", updateHandler)
+			if cfg.StagingExecution {
+				mux.HandleFunc("POST /v1/staging/update", updateHandler)
+			}
 			stop := func(w http.ResponseWriter, r *http.Request) {
 				if !authenticateToken(w, r, mutationToken) {
 					return

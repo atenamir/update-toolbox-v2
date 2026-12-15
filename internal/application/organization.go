@@ -49,8 +49,8 @@ func organizationStatusFile(id uint64, action string) string {
 }
 
 func checkOrganizationConfig(cfg runtimeconfig.Config) error {
-	if runtime.GOOS != "linux" || !cfg.StagingExecution || cfg.Organization == nil {
-		return errors.New("organization staging configuration required")
+	if runtime.GOOS != "linux" || !cfg.ExecutionEnabled() || cfg.Organization == nil {
+		return errors.New("organization execution configuration required")
 	}
 	if err := cfg.Validate(); err != nil {
 		return err

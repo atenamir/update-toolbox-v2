@@ -21,3 +21,24 @@ func TestCommandEnvironmentProvidesFullArgumentVectors(t *testing.T) {
 		t.Fatal("unknown env field accepted")
 	}
 }
+
+func TestProductionModeEnvironmentIsExplicit(t *testing.T) {
+	t.Setenv("TOOLBOX_PRODUCTION_EXECUTION", "true")
+	t.Setenv("TOOLBOX_NATIVE_SERVICE_BACKUP", "true")
+	t.Setenv("TOOLBOX_REQUIRE_DEPLOYMENT_CHECKS", "true")
+	t.Setenv("TOOLBOX_REQUIRE_BUNDLE_SIGNATURE", "true")
+	t.Setenv("TOOLBOX_TARGET_OS", "linux")
+	t.Setenv("TOOLBOX_TARGET_ARCH", "amd64")
+	t.Setenv("TOOLBOX_BACKUP_DIR", "/tmp")
+	t.Setenv("TOOLBOX_STATE_DIR", "/var/lib/update-toolbox/state")
+	t.Setenv("TOOLBOX_BUNDLE_ROOT", "/var/lib/update-toolbox/bundles")
+	t.Setenv("TOOLBOX_DURABLE_BACKUP_DIR", "/var/lib/update-toolbox/backups")
+	t.Setenv("TOOLBOX_BUNDLE_PUBLIC_KEY", "0101010101010101010101010101010101010101010101010101010101010101")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.ProductionExecution || !cfg.NativeBackupsEnabled() || cfg.StagingExecution {
+		t.Fatalf("production environment not applied: %#v", cfg)
+	}
+}

@@ -25,10 +25,24 @@ type StagingUpdateResult struct {
 	Workspace string `json:"workspace,omitempty"`
 }
 
-// RunStagingUpdate runs all changed components through trusted JSON adapters.
-// It is deliberately opt-in and staging-only until real deployment adapters,
-// crash reconciliation and database/filesystem rollback are acceptance-tested.
+// RunStagingUpdate preserves the isolated staging entry point for fixtures and
+// acceptance rehearsals. Production callers must use RunUpdate with an
+// explicitly validated production configuration.
 func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config, bundlePath string) (out StagingUpdateResult, resultErr error) {
+	if !cfg.StagingExecution || cfg.ProductionExecution {
+		return StagingUpdateResult{}, errors.New("staging execution requires explicit staging mode")
+	}
+	return s.runUpdate(ctx, cfg, bundlePath)
+}
+
+// RunUpdate executes a signed update in either explicit staging or production
+// mode. Config validation keeps those modes mutually exclusive and applies the
+// stronger production admission requirements before artifact parsing.
+func (s Service) RunUpdate(ctx context.Context, cfg runtimeconfig.Config, bundlePath string) (out StagingUpdateResult, resultErr error) {
+	return s.runUpdate(ctx, cfg, bundlePath)
+}
+
+func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundlePath string) (out StagingUpdateResult, resultErr error) {
 	var zero StagingUpdateResult
 	// Early validation cannot trust an invalid log path; fall back to a
 	// timestamped stderr record. Valid configurations use the regular log.
@@ -45,8 +59,8 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			log.event("ERROR", "Update process failed before execution")
 		}
 	}()
-	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution {
-		return zero, errors.New("staging execution requires Linux and explicit operator opt-in")
+	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
+		return zero, errors.New("update execution requires Linux and an explicit execution mode")
 	}
 	if err := cfg.Validate(); err != nil {
 		return zero, err
@@ -106,7 +120,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 	phase = "Disk capacity admission"
 	if cfg.MinFreeSpaceMiB > 0 {
 		paths := []string{cfg.StateDir, os.TempDir()}
-		if cfg.StagingNativeServiceBackup {
+		if cfg.NativeBackupsEnabled() {
 			paths = append(paths, cfg.DurableBackupDir)
 		}
 		for _, p := range paths {
@@ -190,7 +204,7 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 		installationRoots: cfg.InstallationRoots, strictDeployment: cfg.RequireDeploymentChecks,
 		migrationApprovals: map[string]runtimeconfig.MigrationApproval{},
 	}
-	if cfg.StagingNativeServiceBackup {
+	if cfg.NativeBackupsEnabled() {
 		runner.nativeConfig = &cfg
 	}
 	plan := orchestrator.ExecutionPlan{FromVersion: manifest.FromVersion, ToVersion: manifest.ToVersion}
@@ -207,12 +221,12 @@ func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config,
 			if willChange && cfg.InstallationRoots[component] == "" {
 				return zero, fmt.Errorf("installation root required for %q", component)
 			}
-			if (component == "baadbaan" || component == "technical") && !cfg.StagingNativeServiceBackup {
+			if (component == "baadbaan" || component == "technical") && !cfg.NativeBackupsEnabled() {
 				return zero, errors.New("deployment acceptance requires native SQL and storage backup")
 			}
 		}
 		backupMode := "adapter"
-		if cfg.StagingNativeServiceBackup && (component == "baadbaan" || component == "technical") {
+		if cfg.NativeBackupsEnabled() && (component == "baadbaan" || component == "technical") {
 			if _, ok := cfg.Services[component]; !ok {
 				return zero, fmt.Errorf("native service backup requires approved inventory for %q", component)
 			}

@@ -28,8 +28,8 @@ type PruneCandidate struct {
 // service backup directories and all journal history are outside its scope.
 // The default CLI invocation is a dry run.
 func PruneCompletedStaging(ctx context.Context, cfg runtimeconfig.Config, keep int, minAge time.Duration, apply bool) (result []PruneCandidate, resultErr error) {
-	if ctx == nil || runtime.GOOS != "linux" || !cfg.StagingExecution {
-		return nil, errors.New("Linux staging configuration required")
+	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
+		return nil, errors.New("Linux execution configuration required")
 	}
 	if keep < 1 || minAge < 24*time.Hour {
 		return nil, errors.New("retain at least one archived workspace and at least 24 hours of history")

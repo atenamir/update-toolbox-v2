@@ -54,9 +54,10 @@ func newOperationCmd() *cobra.Command {
 	})
 	var acknowledge bool
 	recover := &cobra.Command{
-		Use:   "recover-staging <operation-id>",
-		Short: "Retry compensation from a durable staging journal",
-		Args:  cobra.ExactArgs(1),
+		Use:     "recover-staging <operation-id>",
+		Aliases: []string{"recover"},
+		Short:   "Retry compensation from a durable execution journal",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !acknowledge {
 				return errors.New("--ack-offline required: verify the previous process and its external commands have stopped")
@@ -65,16 +66,17 @@ func newOperationCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return application.RecoverStagingOperation(cmd.Context(), cfg, args[0])
+			return application.RecoverOperation(cmd.Context(), cfg, args[0])
 		},
 	}
 	recover.Flags().BoolVar(&acknowledge, "ack-offline", false, "Confirm previous execution and external commands are stopped")
 	root.AddCommand(recover)
 	var confirmed bool
 	reconcile := &cobra.Command{
-		Use:   "reconcile-staging <operation-id>",
-		Short: "Archive a compensated staging failure after independent health verification",
-		Args:  cobra.ExactArgs(1),
+		Use:     "reconcile-staging <operation-id>",
+		Aliases: []string{"reconcile"},
+		Short:   "Archive a compensated failure after independent health verification",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !confirmed {
 				return errors.New("--ack-recovered required: independently verify restored files, database and service health")
@@ -83,7 +85,7 @@ func newOperationCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return application.ReconcileStagingOperation(cfg, args[0])
+			return application.ReconcileOperation(cfg, args[0])
 		},
 	}
 	reconcile.Flags().BoolVar(&confirmed, "ack-recovered", false, "Confirm independently verified recovery")
@@ -119,8 +121,8 @@ func newOperationCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !cfg.StagingExecution {
-				return errors.New("explicit staging configuration required")
+			if !cfg.ExecutionEnabled() {
+				return errors.New("explicit execution configuration required")
 			}
 			journal, err := orchestrator.OpenJournal(cfg.StateDir)
 			if err != nil {
@@ -144,8 +146,8 @@ func newOperationCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !cfg.StagingExecution {
-				return errors.New("explicit staging configuration required")
+			if !cfg.ExecutionEnabled() {
+				return errors.New("explicit execution configuration required")
 			}
 			journal, err := orchestrator.OpenJournal(cfg.StateDir)
 			if err != nil {
@@ -160,9 +162,10 @@ func newOperationCmd() *cobra.Command {
 	var age time.Duration
 	var apply bool
 	prune := &cobra.Command{
-		Use:   "prune-staging",
-		Short: "Plan cleanup of old successful archived staging workspaces (dry run by default)",
-		Args:  cobra.NoArgs,
+		Use:     "prune-staging",
+		Aliases: []string{"prune"},
+		Short:   "Plan cleanup of old successful archived workspaces (dry run by default)",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := runtimeconfig.Load(configPath)
 			if err != nil {
