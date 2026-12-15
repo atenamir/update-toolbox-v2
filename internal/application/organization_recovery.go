@@ -35,7 +35,7 @@ func ReconcileOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID,
 	if err != nil {
 		return p, err
 	}
-	lock, err := j.Acquire()
+	lock, err := j.AcquireOrganization(operationID)
 	if err != nil {
 		return p, err
 	}

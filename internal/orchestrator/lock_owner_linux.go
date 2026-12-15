@@ -13,10 +13,11 @@ import (
 )
 
 type lockOwner struct {
-	PID          int    `json:"pid"`
-	BootID       string `json:"boot_id"`
-	StartTime    string `json:"start_time"`
-	PIDNamespace string `json:"pid_namespace,omitempty"`
+	PID                     int    `json:"pid"`
+	BootID                  string `json:"boot_id"`
+	StartTime               string `json:"start_time"`
+	PIDNamespace            string `json:"pid_namespace,omitempty"`
+	OrganizationOperationID string `json:"organization_operation_id,omitempty"`
 }
 
 func bootID() (string, error) {
@@ -44,7 +45,7 @@ func processStart(pid int) (string, error) {
 	return fields[19], nil
 }
 
-func recordLockOwner(file *os.File) error {
+func recordLockOwner(file *os.File, organizationID string) error {
 	// Hold the kernel lock for the entire operation, not just during stale
 	// clearance. This prevents a second PID namespace from bypassing a live owner.
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -62,7 +63,7 @@ func recordLockOwner(file *os.File) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(file).Encode(lockOwner{PID: os.Getpid(), BootID: boot, StartTime: start, PIDNamespace: namespace})
+	return json.NewEncoder(file).Encode(lockOwner{PID: os.Getpid(), BootID: boot, StartTime: start, PIDNamespace: namespace, OrganizationOperationID: organizationID})
 }
 
 func readLockOwner(file *os.File) (lockOwner, error) {
@@ -77,7 +78,8 @@ func readLockOwner(file *os.File) (lockOwner, error) {
 	if err := json.Unmarshal(data, &owner); err != nil {
 		return owner, err
 	}
-	if owner.PID <= 0 || owner.BootID == "" || owner.StartTime == "" {
+	if owner.PID <= 0 || owner.BootID == "" || owner.StartTime == "" ||
+		(owner.OrganizationOperationID != "" && !validOperationID(owner.OrganizationOperationID)) {
 		return owner, errors.New("unverifiable lock owner")
 	}
 	return owner, nil
@@ -149,7 +151,20 @@ func (j *Journal) clearDeadLock(expectedID string, orphan bool) error {
 			return fmt.Errorf("cannot establish lock owner death: %w", err)
 		}
 	}
-	if orphan {
+	if owner.OrganizationOperationID != "" {
+		if orphan || expectedID != owner.OrganizationOperationID {
+			return errors.New("exact organization operation ID must match the stale lock owner")
+		}
+		// An unrelated successful full update may still be the current journal.
+		// An unresolved or corrupt full update must never be bypassed.
+		if _, state, err := j.Load(); err == nil {
+			if state.Status != ExecutionSucceeded {
+				return errors.New("unresolved full update blocks organization lock recovery")
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else if orphan {
 		// Check the pathname itself; Load errors caused by malformed or
 		// inaccessible state must never be treated as absence.
 		if _, err := os.Lstat(filepath.Join(j.dir, "state.json")); !errors.Is(err, os.ErrNotExist) {

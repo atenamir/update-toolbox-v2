@@ -27,3 +27,13 @@ A discovery report always has ready_for_update=false.
 
 Do not deploy to customers or enable staging_execution from this bootstrap
 alone. A green build does not certify real product acceptance.
+
+## Tenant lock identity
+
+New organization operations (including reconciliation) bind their exact ID
+to the existing durable Linux lock. Offline `operation clear-stale-lock ID
+--ack-offline` checks that binding and a dead owner, even if a successful
+full-update journal is still present. An unresolved or corrupt full-update
+journal still blocks clearance. Legacy unbound locks are not retroactively
+guessed. Clearing a lock never reconciles tenant data; unresolved progress
+continues to block mutations until verified separately.

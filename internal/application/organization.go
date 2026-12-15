@@ -208,7 +208,11 @@ func RunOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID, actio
 	if err != nil {
 		return p, err
 	}
-	lock, err := j.Acquire()
+	op, err := orchestrator.NewOperationID()
+	if err != nil {
+		return p, err
+	}
+	lock, err := j.AcquireOrganization(op)
 	if err != nil {
 		return p, err
 	}
@@ -238,10 +242,6 @@ func RunOrganization(ctx context.Context, cfg runtimeconfig.Config, rawID, actio
 		return p, err
 	}
 	defer db.Close()
-	op, err := orchestrator.NewOperationID()
-	if err != nil {
-		return p, err
-	}
 	p = OrganizationProgress{OperationID: op, OrganizationID: id, Action: action, Status: "running", TableCount: len(rules), BackupID: backupID}
 	if action == "backup" {
 		p.BackupID = op

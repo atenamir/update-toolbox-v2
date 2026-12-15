@@ -112,3 +112,107 @@ func TestClearOrphanedLockRequiresDeadOwnerAndAbsentJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOrganizationLockRecoveryWithPreviousSuccessfulJournal(t *testing.T) {
+	j := newLabJournal(t)
+	full, err := NewOperationID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := NewOperationID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := j.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewStateManager(testExecutionPlan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= len(manager.Snapshot().Steps); i++ {
+		if err := manager.StartStep(i); err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.SucceedStep(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := j.Save(lock, full, manager.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	lock, err = j.AcquireOrganization(org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ClearStaleLock(org); err == nil {
+		t.Fatal("live tenant lock cleared")
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(lockOwner{PID: os.Getpid(), BootID: "previous-boot-fixture", StartTime: "1", OrganizationOperationID: org})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(j.dir, "operation.lock")
+	if err := os.WriteFile(p, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ClearStaleLock(full); err == nil {
+		t.Fatal("previous full update ID cleared tenant lock")
+	}
+	if err := j.ClearOrphanedLock(); err == nil {
+		t.Fatal("bound tenant lock treated as orphan")
+	}
+	if err := j.ClearStaleLock(org); err != nil {
+		t.Fatal(err)
+	}
+	if id, state, err := j.Load(); err != nil || id != full || state.Status != ExecutionSucceeded {
+		t.Fatal("previous full journal changed")
+	}
+}
+
+func TestOrganizationLockRecoveryRefusesUnresolvedFullJournal(t *testing.T) {
+	j := newLabJournal(t)
+	lock, err := j.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewStateManager(testExecutionPlan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := NewOperationID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Save(lock, full, manager.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	org, err := NewOperationID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(lockOwner{PID: os.Getpid(), BootID: "previous-boot-fixture", StartTime: "1", OrganizationOperationID: org})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(j.dir, "operation.lock")
+	if err := os.WriteFile(p, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.ClearStaleLock(org); err == nil {
+		t.Fatal("unresolved full journal bypassed")
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal("lock was removed")
+	}
+}

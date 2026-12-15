@@ -20,6 +20,22 @@ type OperationLock struct {
 }
 
 func (j *Journal) Acquire() (*OperationLock, error) {
+	return j.acquire("")
+}
+
+// AcquireOrganization binds a tenant operation to the durable lock owner.
+// It cannot be confused with the previous full-update journal during recovery.
+func (j *Journal) AcquireOrganization(operationID string) (*OperationLock, error) {
+	if !ValidOperationID(operationID) {
+		return nil, errors.New("exact organization operation ID required")
+	}
+	if runtime.GOOS != "linux" {
+		return nil, errors.New("organization lock recovery requires Linux")
+	}
+	return j.acquire(operationID)
+}
+
+func (j *Journal) acquire(organizationID string) (*OperationLock, error) {
 	if j == nil {
 		return nil, errors.New("journal required")
 	}
@@ -31,7 +47,7 @@ func (j *Journal) Acquire() (*OperationLock, error) {
 		}
 		return nil, err
 	}
-	if err := recordLockOwner(file); err != nil {
+	if err := recordLockOwner(file, organizationID); err != nil {
 		_ = file.Close()
 		_ = os.Remove(path)
 		return nil, err
