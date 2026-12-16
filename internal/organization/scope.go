@@ -13,7 +13,7 @@ import (
 
 func knownKeylessAssetScope(rule Rule) bool {
 	switch rule.Table {
-	case "request_asset", "mga_outcome_criteria_asset":
+	case "request_asset", "mga_outcome_criteria_asset", "mga_outcome_criteria_threat":
 		expected, ok := catalog[rule.Table]
 		return ok && expected == rule && !rule.Shared
 	default:

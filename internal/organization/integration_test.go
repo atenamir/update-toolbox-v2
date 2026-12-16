@@ -112,6 +112,14 @@ func TestMariaDBTenantIsolationAndTransactionalRollback(t *testing.T) {
 	if err := Restore(ctx, db, "toolbox_lab", 1, unique, writeUnique, uniqueSnapshot, save); err != nil {
 		t.Fatal(err)
 	}
+	sqlRun("UPDATE asset_categorization_services SET code='trigger-change' WHERE organization_id=1")
+	sqlRun("CREATE TRIGGER asset_categorization_services_guard BEFORE DELETE ON asset_categorization_services FOR EACH ROW SET @toolbox_trigger_guard=1")
+	if err := Restore(ctx, db, "toolbox_lab", 1, unique, writeUnique, uniqueSnapshot, save); err == nil {
+		t.Fatal("trigger-bearing table mutation accepted")
+	}
+	if err := db.QueryRowContext(ctx, "SELECT code FROM asset_categorization_services WHERE organization_id=1").Scan(&own); err != nil || own != "trigger-change" {
+		t.Fatal("trigger rejection did not preserve current row", err)
+	}
 	// A forged keyless row outside the requested tenant must cause rollback.
 	keylessSnapshot.Tables[0].Rows[0][0] = []byte("2")
 	if err := Restore(ctx, db, "toolbox_lab", 1, keyless, writeKeyless, keylessSnapshot, save); err == nil {
@@ -193,5 +201,65 @@ func TestMariaDBTenantIsolationAndTransactionalRollback(t *testing.T) {
 	}
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM request_asset WHERE asset_id=2000").Scan(&n); err != nil || n != 1 {
 		t.Fatal("foreign asset links changed", err)
+	}
+	// The threat relationship has the same V1 ownership model as asset
+	// relationships. A keyless deployed schema is restored as a multiset while
+	// the outside-tenant fingerprint remains unchanged.
+	sqlRun("CREATE TABLE mga_threat (id BIGINT PRIMARY KEY, organization_id BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB")
+	sqlRun("CREATE TABLE mga_outcome_criteria_threat (mga_threat_id BIGINT NOT NULL, criteria_id BIGINT NOT NULL, FOREIGN KEY (mga_threat_id) REFERENCES mga_threat(id)) ENGINE=InnoDB")
+	sqlRun("INSERT INTO mga_threat VALUES (3000,1),(4000,2)")
+	sqlRun("INSERT INTO mga_outcome_criteria_threat VALUES (3000,10),(3000,10),(4000,20)")
+	threatRules, threatMutable, err := Select([]string{"mga_outcome_criteria_threat"}, []string{"mga_outcome_criteria_threat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	threatSnapshot, err := Backup(ctx, db, "toolbox_lab", 1, threatRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlRun("DELETE FROM mga_outcome_criteria_threat WHERE mga_threat_id=3000")
+	sqlRun("INSERT INTO mga_outcome_criteria_threat VALUES (3000,11)")
+	if err := Restore(ctx, db, "toolbox_lab", 1, threatRules, threatMutable, threatSnapshot, save); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM mga_outcome_criteria_threat WHERE mga_threat_id=3000 AND criteria_id=10").Scan(&n); err != nil || n != 2 {
+		t.Fatal("duplicate threat links not restored", err)
+	}
+	threatSnapshot.Tables[0].Rows[0][0] = []byte("4000")
+	if err := Restore(ctx, db, "toolbox_lab", 1, threatRules, threatMutable, threatSnapshot, save); err == nil {
+		t.Fatal("foreign organization threat link accepted")
+	}
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM mga_outcome_criteria_threat WHERE mga_threat_id=4000 AND criteria_id=20").Scan(&n); err != nil || n != 1 {
+		t.Fatal("foreign threat links changed", err)
+	}
+	// Shared users are verification-only. A user related to both tenants must
+	// never be overwritten by an organization restore.
+	sqlRun("CREATE TABLE users_relational (organization_id BIGINT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB")
+	sqlRun("CREATE TABLE users_info (id BIGINT UNSIGNED PRIMARY KEY, payload VARBINARY(100)) ENGINE=InnoDB")
+	sqlRun("INSERT INTO users_relational VALUES (1,500),(2,500),(2,600)")
+	sqlRun("INSERT INTO users_info VALUES (500,'shared-original'),(600,'other-user')")
+	userRules, userMutable, err := Select([]string{"users_relational", "users_info"}, []string{"users_relational"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	userSnapshot, err := Backup(ctx, db, "toolbox_lab", 1, userRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlRun("DELETE FROM users_relational WHERE organization_id=1")
+	sqlRun("INSERT INTO users_relational VALUES (1,700)")
+	sqlRun("UPDATE users_info SET payload='shared-changed' WHERE id=500")
+	if err := Restore(ctx, db, "toolbox_lab", 1, userRules, userMutable, userSnapshot, save); err == nil {
+		t.Fatal("shared users_info mutation accepted")
+	}
+	if err := db.QueryRowContext(ctx, "SELECT user_id FROM users_relational WHERE organization_id=1").Scan(&n); err != nil || n != 700 {
+		t.Fatal("shared verification failure did not roll back tenant restore", err)
+	}
+	sqlRun("UPDATE users_info SET payload='shared-original' WHERE id=500")
+	if err := Restore(ctx, db, "toolbox_lab", 1, userRules, userMutable, userSnapshot, save); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users_relational WHERE organization_id=2 AND user_id IN (500,600)").Scan(&n); err != nil || n != 2 {
+		t.Fatal("other tenant shared-user relations changed", err)
 	}
 }

@@ -317,7 +317,7 @@ func Restore(ctx context.Context, db *sql.DB, database string, id uint64, rules 
 		if r.Shared {
 			return errors.New("shared table restore forbidden")
 		}
-		// V1 restores entire scoped row sets. For its two known keyless
+		// V1 restores entire scoped row sets. For its three known keyless
 		// asset relations, verify the complement as well as the target
 		// rows; all other unknown indirect ownership models fail closed.
 		if len(t.PrimaryKey) == 0 && len(t.UniqueKey) == 0 {

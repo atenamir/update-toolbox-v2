@@ -28,3 +28,23 @@ func TestV1CatalogAndTenantValidation(t *testing.T) {
 		t.Fatalf("unexpected selected scope %v %v %v", rules, write, err)
 	}
 }
+
+func TestRequiredOrganizationRestoreRules(t *testing.T) {
+	for _, table := range []string{
+		"asset_categorization_services", "mga_outcome_criteria_asset",
+		"mga_outcome_criteria_threat", "request_asset", "users_info", "user_organization",
+	} {
+		rule, ok := catalog[table]
+		if !ok || rule.Predicate == "" {
+			t.Fatalf("missing tenant rule for %s", table)
+		}
+	}
+	if !catalog["users_info"].Shared {
+		t.Fatal("users_info must remain verification-only shared data")
+	}
+	for _, table := range []string{"request_asset", "mga_outcome_criteria_asset", "mga_outcome_criteria_threat"} {
+		if !knownKeylessAssetScope(catalog[table]) {
+			t.Fatalf("missing keyless ownership adapter for %s", table)
+		}
+	}
+}
