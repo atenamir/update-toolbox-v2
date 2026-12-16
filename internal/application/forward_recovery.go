@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/selfupdate"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
 
@@ -17,6 +19,10 @@ import (
 // public read-only health probes. A failed operation is not rewritten as
 // successful. This is intentionally separate from compensation.
 func ReconcileForwardStaging(ctx context.Context, cfg runtimeconfig.Config, id string) (resultErr error) {
+	return ReconcileForwardWithCapability(ctx, cfg, id, nil)
+}
+
+func ReconcileForwardWithCapability(ctx context.Context, cfg runtimeconfig.Config, id string, capability *SelfUpdateExecution) (resultErr error) {
 	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
 		return errors.New("forward reconciliation requires an explicit Linux execution configuration")
 	}
@@ -39,12 +45,16 @@ func ReconcileForwardStaging(ctx context.Context, cfg runtimeconfig.Config, id s
 	if current != id || state.Status == orchestrator.ExecutionSucceeded {
 		return errors.New("exact unresolved operation required")
 	}
-	verified, releaseAttempted := false, false
+	verified, releaseAttempted, selfUpdateCommit := false, false, false
 	for _, item := range state.Steps {
 		if item.Step.Command == "verified-before-release" && item.Status == orchestrator.StatusSucceeded {
 			verified = true
 		}
 		if item.Step.Command == item.Step.Component+".maintenance-exit" && item.Status != orchestrator.StatusPending {
+			releaseAttempted = true
+		}
+		if item.Step.Command == "toolbox.self-update-finalize" && item.Status != orchestrator.StatusPending {
+			selfUpdateCommit = true
 			releaseAttempted = true
 		}
 	}
@@ -59,6 +69,25 @@ func ReconcileForwardStaging(ctx context.Context, cfg runtimeconfig.Config, id s
 		return errors.New("complete operation-bound target inventory required")
 	}
 	r := stagingRunner{request: PreflightRequest{VersionFiles: p.Versions}}
+	if p.SelfUpdate != nil {
+		if !selfUpdateCommit || capability == nil || filepath.Clean(capability.Target) != p.SelfUpdate.Target || filepath.Dir(p.SelfUpdate.Target) != cfg.InstallationRoots["toolbox"] {
+			return errors.New("self-update commit capability or inventory mismatch")
+		}
+		execution, err := NewSelfUpdateExecution(cfg, p.SelfUpdate.Target)
+		if err != nil {
+			return err
+		}
+		r.selfUpdate = &integratedSelfUpdate{target: execution.Target, versionFile: p.Versions["toolbox"], release: p.SelfUpdate.Release, supervisor: execution.Supervisor}
+		pending, err := selfupdate.HasPending(execution.Target)
+		if err != nil {
+			return err
+		}
+		if pending {
+			if err := selfupdate.Finalize(ctx, execution.Target); err != nil {
+				return err
+			}
+		}
+	}
 	// Build every probe before executing any of them. Commands originate
 	// exclusively from the current trusted operator configuration.
 	var probes []workflow.Plan

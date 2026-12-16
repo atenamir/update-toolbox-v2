@@ -109,3 +109,48 @@ func TestActivateRecoversFailedInitialFence(t *testing.T) {
 		t.Fatalf("expected failed update and recovered service: %v %d %d", err, fences, starts)
 	}
 }
+
+func TestActivatePendingRetainsPredecessorUntilCommit(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "toolbox")
+	candidate := filepath.Join(dir, "candidate")
+	versionFile := filepath.Join(dir, "version.txt")
+	old := []byte("#!/bin/sh\necho 'Version: 1.0.0'\n")
+	next := []byte("#!/bin/sh\necho 'Version: 1.1.0'\n")
+	if err := os.WriteFile(target, old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(candidate, next, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(versionFile, []byte("1.0.0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := Release{From: "1.0.0", To: "1.1.0", OS: "linux", Arch: runtime.GOARCH, SHA256: fmt.Sprintf("%x", sha256.Sum256(next))}
+	signature, err := Sign(release, priv.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks := Supervisor{
+		Stop:           func(context.Context) error { return nil },
+		ConfirmStopped: func(context.Context) error { return nil },
+		Start:          func(context.Context) error { return nil },
+		Health:         func(context.Context, string) error { return nil },
+	}
+	if _, err := ActivatePendingWithVersion(context.Background(), target, candidate, versionFile, release.From, hex.EncodeToString(pub), release, signature, hooks); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := HasPending(target); err != nil || !pending {
+		t.Fatal("predecessor was finalized before transaction commit", err)
+	}
+	if err := Finalize(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := HasPending(target); err != nil || pending {
+		t.Fatal("committed self-update still pending", err)
+	}
+}

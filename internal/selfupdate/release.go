@@ -3,12 +3,15 @@
 package selfupdate
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 
 	"github.com/atenamir/update-toolbox-v2/internal/version"
 )
@@ -22,6 +25,45 @@ type Release struct {
 	OS     string `json:"os"`
 	Arch   string `json:"arch"`
 	SHA256 string `json:"sha256"`
+}
+
+// ReadRelease decodes the small, strict, signed self-update manifest. Keeping
+// this parser in the authentication package prevents the offline command and
+// integrated bundle path from accepting subtly different documents.
+func ReadRelease(path string) (Release, error) {
+	var r Release
+	f, err := os.Open(path)
+	if err != nil {
+		return r, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil {
+		return r, err
+	}
+	if len(b) > 4096 {
+		return r, errors.New("self-update manifest too large")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&r); err != nil {
+		return r, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return r, errors.New("invalid self-update manifest")
+	}
+	if _, err := message(r); err != nil {
+		return Release{}, err
+	}
+	return r, nil
+}
+
+// ValidateRelease performs structural and transition validation without
+// claiming authenticity. Verify must still be called with a trusted key.
+func ValidateRelease(r Release) error {
+	_, err := message(r)
+	return err
 }
 
 func message(r Release) ([]byte, error) {

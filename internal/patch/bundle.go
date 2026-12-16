@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -33,6 +34,7 @@ type BundleManifest struct {
 	ToVersion   string                `json:"to_version"`
 	Components  []BundleComponent     `json:"components"`
 	Target      *runtimeconfig.Target `json:"target,omitempty"`
+	SelfUpdate  *BundleSelfUpdate     `json:"self_update,omitempty"`
 }
 
 // BuildMultiComponentPackage creates a verified bundle of component patch archives.
@@ -64,7 +66,19 @@ func BuildMultiComponentPackageWithVendorConfigContext(ctx context.Context, rele
 	if len(vendor) > 0 && cfg.BundlePublicKey == "" {
 		return fmt.Errorf("trusted bundle public key required for vendor artifacts")
 	}
-	return buildMultiComponentPackageWithVendor(ctx, releases, repos, outputPath, &cfg.Target, cfg.ProtectedPaths, vendor, cfg.BundlePublicKey)
+	return buildMultiComponentPackageWithVendor(ctx, releases, repos, outputPath, &cfg.Target, cfg.ProtectedPaths, vendor, cfg.BundlePublicKey, nil)
+}
+
+// BuildMultiComponentPackageWithArtifactsContext adds the independently
+// signed real Go binary required when a production bundle changes Toolbox.
+func BuildMultiComponentPackageWithArtifactsContext(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, cfg runtimeconfig.Config, vendor map[string]VendorBuildInput, selfUpdate *SelfUpdateBuildInput) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if cfg.BundlePublicKey == "" {
+		return fmt.Errorf("trusted bundle public key required for release artifacts")
+	}
+	return buildMultiComponentPackageWithVendor(ctx, releases, repos, outputPath, &cfg.Target, cfg.ProtectedPaths, vendor, cfg.BundlePublicKey, selfUpdate)
 }
 
 func buildMultiComponentPackage(releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string) error {
@@ -72,10 +86,10 @@ func buildMultiComponentPackage(releases []Manifest, repos map[string]string, ou
 }
 
 func buildMultiComponentPackageContext(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string) error {
-	return buildMultiComponentPackageWithVendor(ctx, releases, repos, outputPath, target, protected, nil, "")
+	return buildMultiComponentPackageWithVendor(ctx, releases, repos, outputPath, target, protected, nil, "", nil)
 }
 
-func buildMultiComponentPackageWithVendor(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string, vendor map[string]VendorBuildInput, publicKey string) error {
+func buildMultiComponentPackageWithVendor(ctx context.Context, releases []Manifest, repos map[string]string, outputPath string, target *runtimeconfig.Target, protected map[string][]string, vendor map[string]VendorBuildInput, publicKey string, selfUpdate *SelfUpdateBuildInput) error {
 	if ctx == nil {
 		return fmt.Errorf("context required")
 	}
@@ -160,6 +174,22 @@ func buildMultiComponentPackageWithVendor(ctx context.Context, releases []Manife
 			SHA256:      hex.EncodeToString(hasher.Sum(nil)),
 			Size:        size,
 		})
+	}
+	if selfUpdate != nil {
+		var toolbox BundleComponent
+		for _, component := range manifest.Components {
+			if component.Name == "toolbox" {
+				toolbox = component
+				break
+			}
+		}
+		if toolbox.Name == "" {
+			return errors.New("self-update artifacts supplied without a changed Toolbox component")
+		}
+		manifest.SelfUpdate, err = prepareBundleSelfUpdate(ctx, stage, toolbox, target, publicKey, selfUpdate)
+		if err != nil {
+			return err
+		}
 	}
 	packageJSON, err := json.MarshalIndent(releases, "", "  ")
 	if err != nil {
@@ -263,6 +293,9 @@ func writeBundleContext(ctx context.Context, out *os.File, packageJSON, bundleJS
 			return fmt.Errorf("component %s hash changed", entry.Name)
 		}
 	}
+	if err := writeBundleSelfUpdate(ctx, tw, stage, manifest.SelfUpdate); err != nil {
+		return err
+	}
 	if err := tw.Close(); err != nil {
 		return err
 	}
@@ -338,6 +371,10 @@ func VerifyMultiComponentPackageContext(ctx context.Context, path string, protec
 	if len(changes) == 0 || len(changes) != len(manifest.Components) {
 		return fmt.Errorf("component list mismatch")
 	}
+	selfUpdateSize, err := validateBundleSelfUpdateMetadata(manifest.SelfUpdate, manifest.Components)
+	if err != nil {
+		return err
+	}
 	var totalSize int64
 	for i, component := range manifest.Components {
 		wanted := changes[i]
@@ -385,6 +422,12 @@ func VerifyMultiComponentPackageContext(ctx context.Context, path string, protec
 		if verifyErr != nil {
 			return verifyErr
 		}
+	}
+	if selfUpdateSize > maxBundleContentSize-totalSize {
+		return fmt.Errorf("self-update artifacts exceed bundle size limit")
+	}
+	if err := verifyBundleSelfUpdateEntries(tr, manifest.SelfUpdate); err != nil {
+		return err
 	}
 	if _, err := tr.Next(); err != io.EOF {
 		if err == nil {

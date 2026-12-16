@@ -1,11 +1,8 @@
 package cmd
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,34 +12,11 @@ import (
 	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
 	"github.com/atenamir/update-toolbox-v2/internal/selfupdate"
-	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 	"github.com/spf13/cobra"
 )
 
 func readSelfRelease(path string) (selfupdate.Release, error) {
-	var r selfupdate.Release
-	f, err := os.Open(path)
-	if err != nil {
-		return r, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, 4097))
-	if err != nil {
-		return r, err
-	}
-	if len(b) > 4096 {
-		return r, errors.New("self-update manifest too large")
-	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&r); err != nil {
-		return r, err
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
-		return r, errors.New("invalid self-update manifest")
-	}
-	return r, nil
+	return selfupdate.ReadRelease(path)
 }
 
 func newSelfUpdateCmd() *cobra.Command {
@@ -127,11 +101,11 @@ func newSelfUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			hooks, err := selfUpdateSupervisor(cfg)
+			execution, err := application.NewSelfUpdateExecution(cfg, target)
 			if err != nil {
 				return err
 			}
-			receipt, err := selfupdate.Activate(cmd.Context(), target, args[1], Version, cfg.BundlePublicKey, r, sig, hooks)
+			receipt, err := selfupdate.Activate(cmd.Context(), target, args[1], Version, cfg.BundlePublicKey, r, sig, execution.Supervisor)
 			if receipt.From != "" {
 				return errors.Join(err, json.NewEncoder(cmd.OutOrStdout()).Encode(receipt))
 			}
@@ -192,48 +166,4 @@ func selfUpdateTarget(executable string, recovery, previous bool) (string, error
 		return "", errors.New("use --from-previous for offline recovery")
 	}
 	return executable, nil
-}
-
-// selfUpdateSupervisor prevalidates every trusted hook before stopping the
-// service. The health hook must receive the exact expected version.
-func selfUpdateSupervisor(cfg runtimeconfig.Config) (selfupdate.Supervisor, error) {
-	plans := map[string]workflow.Plan{}
-	for _, suffix := range []string{"stop", "confirm-stopped", "start", "health"} {
-		local := cfg
-		local.Workflows = map[string][]string{"toolbox": {"toolbox.self-update-" + suffix}}
-		plan, err := workflow.BuildPlan(local, "toolbox")
-		if err != nil {
-			return selfupdate.Supervisor{}, err
-		}
-		plans[suffix] = plan
-	}
-	found := false
-	for _, arg := range plans["health"].Steps[0].Args {
-		if arg == "{expected_version}" {
-			found = true
-		}
-	}
-	if !found {
-		return selfupdate.Supervisor{}, errors.New("self-update health hook requires {expected_version} argument")
-	}
-	run := func(name string) func(context.Context) error {
-		return func(ctx context.Context) error { return workflow.Run(ctx, plans[name], nil) }
-	}
-	return selfupdate.Supervisor{
-		Stop:           run("stop"),
-		ConfirmStopped: run("confirm-stopped"),
-		Start:          run("start"),
-		Health: func(ctx context.Context, expected string) error {
-			plan := plans["health"]
-			step := plan.Steps[0]
-			step.Args = append([]string(nil), step.Args...)
-			for i, arg := range step.Args {
-				if arg == "{expected_version}" {
-					step.Args[i] = expected
-				}
-			}
-			plan.Steps = []workflow.Step{step}
-			return workflow.Run(ctx, plan, nil)
-		},
-	}, nil
 }

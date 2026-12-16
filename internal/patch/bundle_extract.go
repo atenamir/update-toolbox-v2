@@ -131,6 +131,10 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context, bundlePath
 		len(changes) != len(manifest.Components) {
 		return empty, fmt.Errorf("bundle component list mismatch")
 	}
+	selfUpdateSize, err := validateBundleSelfUpdateMetadata(manifest.SelfUpdate, manifest.Components)
+	if err != nil {
+		return empty, err
+	}
 
 	var totalSize int64
 	for i, component := range manifest.Components {
@@ -171,6 +175,10 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context, bundlePath
 			)
 		}
 	}
+	if selfUpdateSize > maxBundleContentSize-totalSize {
+		return empty, fmt.Errorf("self-update artifacts exceed bundle size limit")
+	}
+	totalSize += selfUpdateSize
 
 	if err := runtimeconfig.CheckCopySpace(stage, uint64(totalSize)+uint64(len(packageData))+uint64(len(manifestData))); err != nil {
 		return empty, err
@@ -273,6 +281,9 @@ func ExtractVerifiedMultiComponentPackageContext(ctx context.Context, bundlePath
 		if err := validateNestedPatchIdentity(manifest.Target, component, inner, protected[component.Name]); err != nil {
 			return empty, err
 		}
+	}
+	if err := extractBundleSelfUpdateEntries(tr, stage, manifest.SelfUpdate); err != nil {
+		return empty, err
 	}
 
 	//================ Reject any extra TAR entries ======================

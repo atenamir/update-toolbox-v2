@@ -126,3 +126,50 @@ func TestLegacyUnpublishedPredecessorRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInstallWithVersionRollbackIsIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "toolbox")
+	candidate := filepath.Join(dir, "candidate")
+	versionFile := filepath.Join(dir, "version.txt")
+	old := []byte("#!/bin/sh\necho 'Version: 1.0.0'\n")
+	next := []byte("#!/bin/sh\necho 'Version: 1.1.0'\n")
+	for path, value := range map[string][]byte{target: old, candidate: next} {
+		if err := os.WriteFile(path, value, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(versionFile, []byte("1.0.0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := Release{From: "1.0.0", To: "1.1.0", OS: "linux", Arch: runtime.GOARCH, SHA256: fmt.Sprintf("%x", sha256.Sum256(next))}
+	signature, err := Sign(release, priv.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallWithVersion(context.Background(), target, candidate, versionFile, release.From, hex.EncodeToString(pub), release, signature); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(versionFile); string(got) != "1.1.0\n" {
+		t.Fatalf("target version not published: %q", got)
+	}
+	if err := Rollback(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rollback(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(versionFile); string(got) != "1.0.0\n" {
+		t.Fatalf("source version not restored: %q", got)
+	}
+	if got, _ := os.ReadFile(target); string(got) != string(old) {
+		t.Fatal("source binary not restored")
+	}
+	if err := Finalize(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+}

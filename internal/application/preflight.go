@@ -46,6 +46,9 @@ type Service struct {
 	Progress func(engine.Result)
 	// Log receives safe, human-readable update events for interactive CLI output.
 	Log func(string)
+	// SelfUpdate is present only for an independent production CLI process.
+	// Live API services intentionally leave this nil.
+	SelfUpdate *SelfUpdateExecution
 }
 
 func (s Service) Preflight(ctx context.Context, request PreflightRequest) (PreflightResult, error) {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/atenamir/update-toolbox-v2/internal/orchestrator"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
+	"github.com/atenamir/update-toolbox-v2/internal/selfupdate"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
 
@@ -35,6 +36,12 @@ type recoveryPlan struct {
 	Production         bool                                       `json:"production,omitempty"`
 	InstallationRoots  map[string]string                          `json:"installation_roots,omitempty"`
 	ProtectedPaths     map[string][]string                        `json:"protected_paths,omitempty"`
+	SelfUpdate         *selfUpdateRecovery                        `json:"self_update,omitempty"`
+}
+
+type selfUpdateRecovery struct {
+	Target  string             `json:"target"`
+	Release selfupdate.Release `json:"release"`
 }
 
 // Write an atomic, durable private record before any service is mutated.
@@ -66,6 +73,9 @@ func (r *stagingRunner) saveRecoveryPlan(id string) error {
 		MigrationApprovals: r.migrationApprovals, Versions: r.operationVersions(), Sources: r.sources,
 		Targets: r.targets, Commands: map[string]workflow.Plan{}, InstallationRoots: r.installationRoots,
 		ProtectedPaths: r.protectedPaths}
+	if r.selfUpdate != nil {
+		p.SelfUpdate = &selfUpdateRecovery{Target: r.selfUpdate.target, Release: r.selfUpdate.release}
+	}
 	if r.nativeConfig != nil {
 		p.NativeBackupDir = r.nativeConfig.DurableBackupDir
 		p.NativeServices = map[string]runtimeconfig.ServiceInventory{}
@@ -177,10 +187,14 @@ func readRecoveryPlan(root *os.Root, name string) (recoveryPlan, error) {
 // A stale lock is deliberately not removed here: an operator must first
 // establish that the old process and its external commands are stopped.
 func RecoverStagingOperation(ctx context.Context, cfg runtimeconfig.Config, id string) (resultErr error) {
-	return RecoverOperation(ctx, cfg, id)
+	return RecoverOperationWithCapability(ctx, cfg, id, nil)
 }
 
 func RecoverOperation(ctx context.Context, cfg runtimeconfig.Config, id string) (resultErr error) {
+	return RecoverOperationWithCapability(ctx, cfg, id, nil)
+}
+
+func RecoverOperationWithCapability(ctx context.Context, cfg runtimeconfig.Config, id string, capability *SelfUpdateExecution) (resultErr error) {
 	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
 		return errors.New("recovery requires an explicit Linux execution configuration")
 	}
@@ -221,6 +235,17 @@ func RecoverOperation(ctx context.Context, cfg runtimeconfig.Config, id string) 
 		sources: p.Sources, targets: p.Targets, commands: p.Commands, operationID: id, strictDeployment: p.StrictDeployment,
 		production: p.Production, migrationApprovals: p.MigrationApprovals, installationRoots: p.InstallationRoots,
 		protectedPaths: p.ProtectedPaths}
+	if p.SelfUpdate != nil {
+		if capability == nil || filepath.Clean(capability.Target) != p.SelfUpdate.Target || filepath.Dir(p.SelfUpdate.Target) != cfg.InstallationRoots["toolbox"] ||
+			p.SelfUpdate.Release.From != p.Sources["toolbox"] || p.SelfUpdate.Release.To != p.Targets["toolbox"] {
+			return errors.New("independent self-update recovery capability or inventory mismatch")
+		}
+		execution, err := NewSelfUpdateExecution(cfg, p.SelfUpdate.Target)
+		if err != nil {
+			return err
+		}
+		r.selfUpdate = &integratedSelfUpdate{target: execution.Target, versionFile: p.Versions["toolbox"], release: p.SelfUpdate.Release, supervisor: execution.Supervisor}
+	}
 	for component, approval := range p.MigrationApprovals {
 		if !reflect.DeepEqual(approval, cfg.MigrationApprovals[component]) {
 			return errors.New("migration approval changed since operation")
@@ -263,6 +288,8 @@ func RecoverOperation(ctx context.Context, cfg runtimeconfig.Config, id string) 
 			return fmt.Errorf("recovery inventory changed for %q", c)
 		}
 		switch {
+		case step.Command == "toolbox.self-update-finalize":
+			r.selfUpdateCommitStarted = true
 		case step.Command == c+".maintenance-exit":
 			r.trafficReleaseStarted = true
 		case step.Command == c+".maintenance-enter":

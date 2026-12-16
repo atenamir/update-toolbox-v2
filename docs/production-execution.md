@@ -24,6 +24,17 @@ protected paths and can restore either a completed apply or an interrupted
 partial apply without deleting untracked customer data. Staging continues to
 use its existing external fixture adapters.
 
+A Toolbox transition is a special binary deployment, not a source-tree file
+apply. `bundle-create` requires a domain-separated signed self-update manifest,
+target-platform Go binary and detached signature. Only the independent
+production CLI supplies the capability that may stop the managed Toolbox
+service; `POST /v1/update` rejects such a bundle. The binary and adjacent
+`version.txt` share a durable private receipt, exact predecessor and idempotent
+rollback. The predecessor is finalized only after the combined update reaches
+its verified commit point. An interrupted finalization is forward-only and is
+reconciled by the operation command after independent service and writer
+verification.
+
 `TOOLBOX_PRODUCTION_EXECUTION` and `TOOLBOX_NATIVE_SERVICE_BACKUP` are the
 environment equivalents. The old staging flags remain isolated compatibility
 settings and cannot be enabled together with production mode.

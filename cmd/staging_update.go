@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
 	"github.com/atenamir/update-toolbox-v2/internal/runtimeconfig"
@@ -64,7 +66,11 @@ func newProductionUpdateCmd() *cobra.Command {
 			if !cfg.ProductionExecution {
 				return errors.New("runtime configuration does not enable production execution")
 			}
-			service := application.Service{}
+			executable, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			service := application.Service{SelfUpdate: &application.SelfUpdateExecution{Target: filepath.Clean(executable)}}
 			var display *updateTable
 			if showProgress {
 				display = newUpdateTable(cmd.ErrOrStderr())

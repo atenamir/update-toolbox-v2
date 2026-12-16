@@ -15,6 +15,7 @@ import (
 func newBundleCreateCmd() *cobra.Command {
 	var configPath, outputPath string
 	var baadbaanVendor, baadbaanSource, technicalVendor, technicalSource string
+	var selfUpdateManifest, selfUpdateCandidate, selfUpdateSignature string
 	var repos struct{ Baadbaan, Technical, Docker, Toolbox, Discovery string }
 	cmd := &cobra.Command{
 		Use:   "bundle-create <package.json>",
@@ -46,8 +47,34 @@ func newBundleCreateCmd() *cobra.Command {
 					vendor[name] = patch.VendorBuildInput{SourceRoot: pair[0], ArtifactDir: pair[1]}
 				}
 			}
-			if err := patch.BuildMultiComponentPackageWithVendorConfigContext(cmd.Context(), releases, paths, outputPath, config, vendor); err != nil {
+			changes, err := patch.GetChangedComponents(releases)
+			if err != nil {
 				return err
+			}
+			toolboxChanged := false
+			for _, change := range changes {
+				toolboxChanged = toolboxChanged || change.Name == "toolbox"
+			}
+			selfFlags := 0
+			for _, value := range []string{selfUpdateManifest, selfUpdateCandidate, selfUpdateSignature} {
+				if strings.TrimSpace(value) != "" {
+					selfFlags++
+				}
+			}
+			if selfFlags != 0 && selfFlags != 3 {
+				return fmt.Errorf("all self-update artifact flags must be supplied together")
+			}
+			if toolboxChanged && selfFlags != 3 {
+				return fmt.Errorf("a changed Toolbox component requires independently signed self-update artifacts")
+			}
+			var buildErr error
+			if selfFlags == 3 {
+				buildErr = patch.BuildMultiComponentPackageWithArtifactsContext(cmd.Context(), releases, paths, outputPath, config, vendor, &patch.SelfUpdateBuildInput{ManifestPath: selfUpdateManifest, CandidatePath: selfUpdateCandidate, SignaturePath: selfUpdateSignature})
+			} else {
+				buildErr = patch.BuildMultiComponentPackageWithVendorConfigContext(cmd.Context(), releases, paths, outputPath, config, vendor)
+			}
+			if buildErr != nil {
+				return buildErr
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Bundle created: %s\nTarget: %s/%s family=%s distro=%s\n", outputPath, config.Target.OS, config.Target.Arch, config.Target.Family, config.Target.Distro)
 			return err
@@ -64,6 +91,9 @@ func newBundleCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&baadbaanVendor, "vendor-baadbaan", "", "Signed target vendor artifact directory (absolute path)")
 	cmd.Flags().StringVar(&technicalSource, "vendor-source-technical", "", "Prepared source Composer tree (absolute path)")
 	cmd.Flags().StringVar(&technicalVendor, "vendor-technical", "", "Signed target vendor artifact directory (absolute path)")
+	cmd.Flags().StringVar(&selfUpdateManifest, "self-update-manifest", "", "Signed self-update release manifest for a changed Toolbox component")
+	cmd.Flags().StringVar(&selfUpdateCandidate, "self-update-candidate", "", "Target-platform update-toolbox binary")
+	cmd.Flags().StringVar(&selfUpdateSignature, "self-update-signature", "", "Detached Ed25519 self-update signature")
 	_ = cmd.MarkFlagRequired("output")
 	return cmd
 }

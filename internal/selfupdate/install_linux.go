@@ -21,10 +21,17 @@ import (
 )
 
 type Receipt struct {
-	From           string `json:"from"`
-	To             string `json:"to"`
-	PreviousSHA256 string `json:"previous_sha256"`
-	NewSHA256      string `json:"new_sha256"`
+	From                  string `json:"from"`
+	To                    string `json:"to"`
+	PreviousSHA256        string `json:"previous_sha256"`
+	NewSHA256             string `json:"new_sha256"`
+	VersionFile           string `json:"version_file,omitempty"`
+	PreviousVersion       []byte `json:"previous_version,omitempty"`
+	PreviousVersionSHA256 string `json:"previous_version_sha256,omitempty"`
+	NewVersionSHA256      string `json:"new_version_sha256,omitempty"`
+	VersionMode           uint32 `json:"version_mode,omitempty"`
+	VersionUID            int    `json:"version_uid,omitempty"`
+	VersionGID            int    `json:"version_gid,omitempty"`
 }
 
 func regular(path string) (*os.File, os.FileInfo, error) {
@@ -144,6 +151,15 @@ func probeVersion(ctx context.Context, binary, want string) error {
 	return errors.New("candidate reports unexpected version")
 }
 
+// VerifyInstalled checks both trusted executable metadata and the embedded
+// version reported by the exact installed binary.
+func VerifyInstalled(ctx context.Context, target, want string) error {
+	if _, err := trustedTarget(target); err != nil {
+		return err
+	}
+	return probeVersion(ctx, target, want)
+}
+
 type boundedOutput struct {
 	buf      bytes.Buffer
 	overflow bool
@@ -187,10 +203,10 @@ func readReceipt(target string) (Receipt, error) {
 		return r, err
 	}
 	defer f.Close()
-	if info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
+	if info.Mode().Perm()&0077 != 0 || info.Size() > 8192 {
 		return r, errors.New("invalid private self-update receipt")
 	}
-	d := json.NewDecoder(io.LimitReader(f, 4097))
+	d := json.NewDecoder(io.LimitReader(f, 8193))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&r); err != nil {
 		return r, err
@@ -199,7 +215,117 @@ func readReceipt(target string) (Receipt, error) {
 	if err := d.Decode(&extra); err != io.EOF {
 		return r, errors.New("invalid self-update receipt")
 	}
+	if err := validateVersionReceipt(target, r); err != nil {
+		return Receipt{}, err
+	}
 	return r, nil
+}
+
+func bytesDigest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func validateVersionReceipt(target string, r Receipt) error {
+	if r.VersionFile == "" {
+		if len(r.PreviousVersion) != 0 || r.PreviousVersionSHA256 != "" || r.NewVersionSHA256 != "" || r.VersionMode != 0 || r.VersionUID != 0 || r.VersionGID != 0 {
+			return errors.New("invalid legacy self-update receipt")
+		}
+		return nil
+	}
+	if !filepath.IsAbs(r.VersionFile) || filepath.Clean(r.VersionFile) != r.VersionFile || filepath.Dir(r.VersionFile) != filepath.Dir(target) || filepath.Base(r.VersionFile) != "version.txt" {
+		return errors.New("invalid self-update version file")
+	}
+	if len(r.PreviousVersion) == 0 || len(r.PreviousVersion) > 4096 || r.VersionMode > 0777 || r.VersionUID < 0 || r.VersionGID < 0 ||
+		bytesDigest(r.PreviousVersion) != r.PreviousVersionSHA256 || bytesDigest([]byte(r.To+"\n")) != r.NewVersionSHA256 {
+		return errors.New("invalid self-update version receipt")
+	}
+	return nil
+}
+
+func prepareVersionReceipt(target, versionFile string, r Release, receipt *Receipt) error {
+	if versionFile == "" {
+		return nil
+	}
+	if !filepath.IsAbs(versionFile) || filepath.Clean(versionFile) != versionFile || filepath.Dir(versionFile) != filepath.Dir(target) || filepath.Base(versionFile) != "version.txt" {
+		return errors.New("version file must be version.txt beside the installed binary")
+	}
+	f, info, err := regular(versionFile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || info.Size() < 1 || info.Size() > 4096 || info.Mode().Perm()&0022 != 0 || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || int(stat.Uid) != os.Geteuid() {
+		return errors.New("unsafe installed version metadata")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil || strings.TrimSpace(string(data)) != r.From {
+		return errors.New("installed version file does not match self-update source")
+	}
+	receipt.VersionFile = versionFile
+	receipt.PreviousVersion = data
+	receipt.PreviousVersionSHA256 = bytesDigest(data)
+	receipt.NewVersionSHA256 = bytesDigest([]byte(r.To + "\n"))
+	receipt.VersionMode = uint32(info.Mode().Perm())
+	receipt.VersionUID = int(stat.Uid)
+	receipt.VersionGID = int(stat.Gid)
+	return nil
+}
+
+func replaceVersionFile(ctx context.Context, r Receipt, target bool) error {
+	if r.VersionFile == "" {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f, info, err := regular(r.VersionFile)
+	if err != nil {
+		return err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(f, 4097))
+	closeErr := f.Close()
+	if readErr != nil || closeErr != nil || len(data) > 4096 {
+		return errors.Join(readErr, closeErr, errors.New("invalid installed version file"))
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != r.VersionUID || int(stat.Gid) != r.VersionGID || uint32(info.Mode().Perm()) != r.VersionMode {
+		return errors.New("installed version metadata changed")
+	}
+	current := bytesDigest(data)
+	desired, desiredHash := r.PreviousVersion, r.PreviousVersionSHA256
+	if target {
+		desired, desiredHash = []byte(r.To+"\n"), r.NewVersionSHA256
+	}
+	if current == desiredHash {
+		return nil
+	}
+	if current != r.PreviousVersionSHA256 && current != r.NewVersionSHA256 {
+		return errors.New("installed version file changed; offline reconciliation required")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(r.VersionFile), ".toolbox-version-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(desired)
+	if writeErr == nil {
+		writeErr = tmp.Chown(r.VersionUID, r.VersionGID)
+	}
+	if writeErr == nil {
+		writeErr = tmp.Chmod(os.FileMode(r.VersionMode))
+	}
+	if writeErr == nil {
+		writeErr = tmp.Sync()
+	}
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), r.VersionFile); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(r.VersionFile))
 }
 
 // Install verifies an authenticated release and publishes one atomic rename.
@@ -207,6 +333,17 @@ func readReceipt(target string) (Receipt, error) {
 // occurs, the receipt plus actual digests identify which binary is present.
 // No live service is stopped or restarted inside the running server process.
 func Install(ctx context.Context, target, candidate, installed, key string, r Release, sig []byte) (Receipt, error) {
+	return install(ctx, target, candidate, "", installed, key, r, sig)
+}
+
+// InstallWithVersion atomically couples the supervised binary transition with
+// the canonical adjacent version.txt. Its private receipt makes both sides
+// idempotently recoverable after a crash.
+func InstallWithVersion(ctx context.Context, target, candidate, versionFile, installed, key string, r Release, sig []byte) (Receipt, error) {
+	return install(ctx, target, candidate, versionFile, installed, key, r, sig)
+}
+
+func install(ctx context.Context, target, candidate, versionFile, installed, key string, r Release, sig []byte) (Receipt, error) {
 	var result Receipt
 	if err := Verify(r, installed, runtime.GOOS, runtime.GOARCH, key, sig); err != nil {
 		return result, err
@@ -268,6 +405,9 @@ func Install(ctx context.Context, target, candidate, installed, key string, r Re
 		return result, err
 	}
 	result = Receipt{From: r.From, To: r.To, PreviousSHA256: oldDigest, NewSHA256: newDigest}
+	if err := prepareVersionReceipt(target, versionFile, r, &result); err != nil {
+		return result, err
+	}
 	// Publish a complete receipt before creating the predecessor link.
 	// A crash before the link leaves the original binary untouched.
 	if err := publishReceipt(target, result); err != nil {
@@ -284,6 +424,9 @@ func Install(ctx context.Context, target, candidate, installed, key string, r Re
 	}
 	if err := syncDir(filepath.Dir(target)); err != nil {
 		return result, fmt.Errorf("binary publication requires reconciliation: %w", err)
+	}
+	if err := replaceVersionFile(ctx, result, true); err != nil {
+		return result, fmt.Errorf("version publication requires reconciliation: %w", err)
 	}
 	return result, nil
 }
@@ -324,7 +467,7 @@ func Rollback(ctx context.Context, target string) error {
 	if errors.Is(err, os.ErrNotExist) && current == r.PreviousSHA256 {
 		// Receipt was published but predecessor was not yet linked, or
 		// finalization of an already rolled-back binary was interrupted.
-		return nil
+		return replaceVersionFile(ctx, r, false)
 	}
 	if err != nil || previous != r.PreviousSHA256 {
 		return errors.New("previous binary missing or corrupt")
@@ -349,7 +492,7 @@ func Rollback(ctx context.Context, target string) error {
 	} else if current != r.PreviousSHA256 {
 		return errors.New("unrecognized installed binary; offline reconciliation required")
 	}
-	return nil
+	return replaceVersionFile(ctx, r, false)
 }
 
 // Finalize removes pending state only after the operator independently
@@ -374,6 +517,9 @@ func Finalize(ctx context.Context, target string) error {
 	current, err := digest(ctx, target)
 	if err != nil || (current != r.NewSHA256 && current != r.PreviousSHA256) {
 		return errors.New("unrecognized binary; cannot finalize")
+	}
+	if err := replaceVersionFile(ctx, r, current == r.NewSHA256); err != nil {
+		return err
 	}
 	if err := os.Remove(previousPath(target)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

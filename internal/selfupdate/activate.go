@@ -42,6 +42,21 @@ func (s Supervisor) startAndVerify(ctx context.Context, expected string) error {
 // must not stop or kill that invoking process. Never call it in the live API.
 // A failed start/health probe is compensated only after a new stop/fence.
 func Activate(ctx context.Context, target, candidate, installed, key string, r Release, sig []byte, s Supervisor) (Receipt, error) {
+	receipt, err := activatePending(ctx, target, candidate, "", installed, key, r, sig, s)
+	if err != nil {
+		return receipt, err
+	}
+	return receipt, Finalize(ctx, target)
+}
+
+// ActivatePendingWithVersion is the transaction-aware update adapter used by
+// the multi-component engine. It leaves the authenticated predecessor receipt
+// intact until the engine reaches its durable commit point.
+func ActivatePendingWithVersion(ctx context.Context, target, candidate, versionFile, installed, key string, r Release, sig []byte, s Supervisor) (Receipt, error) {
+	return activatePending(ctx, target, candidate, versionFile, installed, key, r, sig, s)
+}
+
+func activatePending(ctx context.Context, target, candidate, versionFile, installed, key string, r Release, sig []byte, s Supervisor) (Receipt, error) {
 	if ctx == nil || runtime.GOOS != "linux" || s.Stop == nil || s.ConfirmStopped == nil || s.Start == nil || s.Health == nil {
 		return Receipt{}, errors.New("Linux and complete independent supervisor hooks required")
 	}
@@ -65,10 +80,16 @@ func Activate(ctx context.Context, target, candidate, installed, key string, r R
 		}
 		return Receipt{}, errors.Join(err, s.startAndVerify(recovery, r.From))
 	}
-	receipt, err := Install(ctx, target, candidate, installed, key, r, sig)
+	var receipt Receipt
+	var err error
+	if versionFile == "" {
+		receipt, err = Install(ctx, target, candidate, installed, key, r, sig)
+	} else {
+		receipt, err = InstallWithVersion(ctx, target, candidate, versionFile, installed, key, r, sig)
+	}
 	if err == nil {
 		if err = s.startAndVerify(ctx, r.To); err == nil {
-			return receipt, Finalize(ctx, target)
+			return receipt, nil
 		}
 	}
 	// The original operation is still a failure even after a healthy rollback.
@@ -93,4 +114,34 @@ func Activate(ctx context.Context, target, candidate, installed, key string, r R
 		}
 	}
 	return receipt, fmt.Errorf("self-update failed; previous version healthy: %w", err)
+}
+
+// RollbackActivated stops and fences the managed service before restoring the
+// exact predecessor, then proves that predecessor healthy before finalizing
+// the receipt. A failure leaves recoverable pending state intact.
+func RollbackActivated(ctx context.Context, target, expected string, s Supervisor) error {
+	if ctx == nil || runtime.GOOS != "linux" || s.Stop == nil || s.ConfirmStopped == nil || s.Start == nil || s.Health == nil {
+		return errors.New("Linux and complete independent supervisor hooks required")
+	}
+	if err := s.stopAndFence(ctx); err != nil {
+		return err
+	}
+	pending, err := HasPending(target)
+	if err != nil {
+		return err
+	}
+	if pending {
+		if err := Rollback(ctx, target); err != nil {
+			return err
+		}
+	} else if err := VerifyInstalled(ctx, target, expected); err != nil {
+		return fmt.Errorf("self-update predecessor is neither pending nor installed: %w", err)
+	}
+	if err := s.startAndVerify(ctx, expected); err != nil {
+		return err
+	}
+	if pending {
+		return Finalize(ctx, target)
+	}
+	return nil
 }

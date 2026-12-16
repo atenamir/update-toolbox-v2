@@ -3,6 +3,9 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/atenamir/update-toolbox-v2/internal/application"
@@ -66,7 +69,15 @@ func newOperationCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return application.RecoverOperation(cmd.Context(), cfg, args[0])
+			executable, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			target := filepath.Clean(executable)
+			if strings.HasSuffix(target, ".previous") {
+				target = strings.TrimSuffix(target, ".previous")
+			}
+			return application.RecoverOperationWithCapability(cmd.Context(), cfg, args[0], &application.SelfUpdateExecution{Target: target})
 		},
 	}
 	recover.Flags().BoolVar(&acknowledge, "ack-offline", false, "Confirm previous execution and external commands are stopped")
@@ -103,7 +114,15 @@ func newOperationCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return application.ReconcileForwardStaging(cmd.Context(), cfg, args[0])
+			executable, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			target := filepath.Clean(executable)
+			if strings.HasSuffix(target, ".previous") {
+				target = strings.TrimSuffix(target, ".previous")
+			}
+			return application.ReconcileForwardWithCapability(cmd.Context(), cfg, args[0], &application.SelfUpdateExecution{Target: target})
 		},
 	}
 	forward.Flags().BoolVar(&forwardConfirmed, "ack-forward", false, "Confirm external processes and forward release have been independently reconciled")

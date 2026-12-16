@@ -177,6 +177,15 @@ func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 	for _, part := range manifest.Components {
 		changed[part.Name] = part
 	}
+	var toolboxUpdate *integratedSelfUpdate
+	if part, ok := changed["toolbox"]; ok && cfg.ProductionExecution {
+		toolboxUpdate, err = prepareIntegratedSelfUpdate(ctx, cfg, manifest, artifactDir, part, s.SelfUpdate)
+		if err != nil {
+			return zero, err
+		}
+	} else if manifest.SelfUpdate != nil {
+		return zero, errors.New("self-update artifacts are accepted only for a production Toolbox transition")
+	}
 	affected, err := cfg.Affected(preflight.Components)
 	if err != nil {
 		return zero, err
@@ -204,6 +213,7 @@ func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 		installationRoots: cfg.InstallationRoots, strictDeployment: cfg.RequireDeploymentChecks,
 		migrationApprovals: map[string]runtimeconfig.MigrationApproval{},
 		production:         cfg.ProductionExecution,
+		selfUpdate:         toolboxUpdate,
 	}
 	if cfg.NativeBackupsEnabled() {
 		runner.nativeConfig = &cfg
@@ -216,9 +226,6 @@ func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 	for _, component := range affected {
 		part, willChange := changed[component]
 		if cfg.RequireDeploymentChecks {
-			if willChange && component == "toolbox" {
-				return zero, errors.New("live Toolbox replacement requires independent supervised activation; integrated handoff not accepted")
-			}
 			if willChange && cfg.InstallationRoots[component] == "" {
 				return zero, fmt.Errorf("installation root required for %q", component)
 			}
@@ -349,12 +356,21 @@ func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 	// Internal readiness is separate from releasing public traffic. Keep
 	// the write fence in place until every affected component is healthy.
 	for _, component := range affected {
+		// Integrated activation already starts and independently verifies the
+		// new managed Toolbox service. Starting it a second time can create a
+		// duplicate supervisor process or make service state ambiguous.
+		if component == "toolbox" && toolboxUpdate != nil {
+			continue
+		}
 		add(component, orchestrator.ActionApply, component+".internal-start")
 	}
 	for _, component := range affected {
 		add(component, orchestrator.ActionVerify, component+".health-check")
 	}
 	add(manifest.Components[0].Name, orchestrator.ActionVerify, "verified-before-release")
+	if toolboxUpdate != nil {
+		add("toolbox", orchestrator.ActionVerify, "toolbox.self-update-finalize")
+	}
 	for _, component := range affected {
 		add(component, orchestrator.ActionApply, component+".maintenance-exit")
 	}
@@ -401,6 +417,8 @@ type stagingRunner struct {
 	strictDeployment           bool
 	production                 bool
 	migrationApprovals         map[string]runtimeconfig.MigrationApproval
+	selfUpdate                 *integratedSelfUpdate
+	selfUpdateCommitStarted    bool
 }
 
 func (r *stagingRunner) ObserveProgress(result engine.Result) {
@@ -517,7 +535,7 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		}
 	}
 	if step.Command == component+".snapshot-backup" {
-		if r.production && r.componentChanged(component) {
+		if r.production && r.componentChanged(component) && !(component == "toolbox" && r.selfUpdate != nil) {
 			identity, ok := r.archives[component]
 			if !ok {
 				return errors.New("production component archive unavailable for code backup")
@@ -539,6 +557,9 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 }
 
 func (r *stagingRunner) verifyHostFiles(ctx context.Context, component string, target bool) error {
+	if component == "toolbox" && r.selfUpdate != nil {
+		return nil
+	}
 	identity, ok := r.archives[component]
 	if !ok {
 		return nil
@@ -562,6 +583,11 @@ func (r *stagingRunner) checkVersion(ctx context.Context, component, target stri
 	if err != nil || !version.Equivalent(actual, expected) {
 		return fmt.Errorf("installed version mismatch for %q", component)
 	}
+	if component == "toolbox" && r.selfUpdate != nil {
+		if err := selfupdate.VerifyInstalled(ctx, r.selfUpdate.target, target); err != nil {
+			return fmt.Errorf("installed Toolbox binary mismatch: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -580,6 +606,10 @@ func (r *stagingRunner) run(ctx context.Context, name string) (resultErr error) 
 			r.log.event("INFO", fmt.Sprintf("Command %s: exit=%d, stdout=%d bytes, stderr=%d bytes, %s (%s)", report.Name, report.ExitCode, report.StdoutBytes, report.StderrBytes, report.Diagnostic, report.Duration.Round(time.Millisecond)))
 		})
 	}
+	if name == "toolbox.self-update-finalize" && r.selfUpdate != nil {
+		r.selfUpdateCommitStarted = true
+		return selfupdate.Finalize(ctx, r.selfUpdate.target)
+	}
 	plan, ok := r.commands[name]
 	if !ok {
 		return fmt.Errorf("unconfigured stage %q", name)
@@ -588,13 +618,24 @@ func (r *stagingRunner) run(ctx context.Context, name string) (resultErr error) 
 		component := plan.Component
 		switch name {
 		case component + ".git-backup":
+			if component == "toolbox" && r.selfUpdate != nil {
+				return selfupdate.CheckPending(r.selfUpdate.target)
+			}
 			return patch.VerifyBackupIntegrity(r.codeBackupPath(component))
 		case component + ".files-apply":
+			if component == "toolbox" && r.selfUpdate != nil {
+				_, err := selfupdate.ActivatePendingWithVersion(ctx, r.selfUpdate.target, r.selfUpdate.candidate, r.selfUpdate.versionFile, r.sources[component], r.nativeConfig.BundlePublicKey, r.selfUpdate.release, r.selfUpdate.signature, r.selfUpdate.supervisor)
+				return err
+			}
 			identity, ok := r.archives[component]
 			if !ok {
 				return errors.New("production component archive unavailable")
 			}
 			return patch.ApplyPatchInPlaceWithBackup(ctx, identity.path, r.installationRoots[component], r.codeBackupPath(component), r.protectedPaths[component])
+		case component + ".rollback":
+			if component == "toolbox" && r.selfUpdate != nil {
+				return selfupdate.RollbackActivated(ctx, r.selfUpdate.target, r.sources[component], r.selfUpdate.supervisor)
+			}
 		}
 	}
 	return r.runConfiguredStage(ctx, name, plan)
@@ -622,6 +663,10 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) (resultErr error) {
 	}()
 	if r.externalExecutionUncertain {
 		return errors.Join(errors.New("external termination unverified; offline operator recovery required"), writeRecoveryFile(r.workspace, "recovery-status.txt", []byte("external termination unverified; offline operator recovery required\n")))
+	}
+	if r.selfUpdateCommitStarted {
+		return errors.Join(errors.New("Toolbox self-update commit started; forward reconciliation required, automatic rollback forbidden"),
+			writeRecoveryFile(r.workspace, "recovery-status.txt", []byte("Toolbox self-update commit started; forward reconciliation required\n")))
 	}
 	// Once any ingress might have reopened, restoring a database snapshot
 	// could erase new customer writes. Refuse destructive compensation.
@@ -674,6 +719,9 @@ func (r *stagingRunner) RecoverFailure(ctx context.Context) (resultErr error) {
 	}
 	if recoveryErr == nil {
 		for _, component := range r.entered {
+			if component == "toolbox" && r.selfUpdate != nil && r.componentChanged(component) {
+				continue
+			}
 			if err := r.run(ctx, component+".internal-start"); err != nil {
 				recoveryErr = errors.Join(recoveryErr, err)
 			}
