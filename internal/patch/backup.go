@@ -1,11 +1,15 @@
 package patch
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
+	"syscall"
 )
 
 // ====================CreateBackup saves installed files that a patch ================
@@ -46,45 +50,81 @@ func CreateBackupAt(
 		return "", fmt.Errorf("backup root must be a real directory")
 	}
 
-	if err := ValidatePatchManifest(manifest); err != nil {
-		return "", fmt.Errorf("validate backup manifest: %w", err)
-	}
-
-	if installDir == "" {
-		return "", fmt.Errorf("installation directory is required")
-	}
-
-	installed, err := os.OpenRoot(installDir)
-	if err != nil {
-		return "", fmt.Errorf("open installation: %w", err)
-	}
-	defer installed.Close()
-
 	backupDir, err := os.MkdirTemp(backupRoot, "toolbox-backup-*")
 	if err != nil {
 		return "", fmt.Errorf("create backup directory: %w", err)
 	}
+	if err := populatePatchBackup(manifest, installDir, backupDir, false); err != nil {
+		_ = os.RemoveAll(backupDir)
+		return "", err
+	}
+	return backupDir, nil
+}
 
-	complete := false
-
-	defer func() {
-		if !complete {
-			_ = os.RemoveAll(backupDir)
+// CreateDurableBackupAt publishes an operation-bound patch backup at an exact
+// persistent path. It never replaces an existing receipt or uses a volatile
+// Linux directory.
+func CreateDurableBackupAt(manifest PatchManifest, installDir, destination string) (string, error) {
+	if destination == "" || !filepath.IsAbs(destination) || filepath.Clean(destination) != destination {
+		return "", errors.New("durable backup destination must be a clean absolute path")
+	}
+	parent := filepath.Dir(destination)
+	if runtime.GOOS == "linux" {
+		for _, volatile := range []string{"/tmp", "/var/tmp", "/run", "/dev/shm"} {
+			if parent == volatile || len(parent) > len(volatile) && parent[:len(volatile)+1] == volatile+string(os.PathSeparator) {
+				return "", errors.New("durable backup destination must not be volatile")
+			}
 		}
-	}()
+	}
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil || resolved != parent {
+		return "", errors.New("durable backup parent must be an existing canonical directory")
+	}
+	info, err := os.Lstat(parent)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("durable backup parent must be a private real directory")
+	}
+	if err := os.Mkdir(destination, 0700); err != nil {
+		return "", fmt.Errorf("reserve durable backup destination: %w", err)
+	}
+	if err := populatePatchBackup(manifest, installDir, destination, true); err != nil {
+		_ = os.RemoveAll(destination)
+		return "", err
+	}
+	if err := syncDirectoryPath(parent); err != nil {
+		return "", err
+	}
+	return destination, nil
+}
+
+func populatePatchBackup(manifest PatchManifest, installDir, backupDir string, extended bool) error {
+	if err := ValidatePatchManifest(manifest); err != nil {
+		return fmt.Errorf("validate backup manifest: %w", err)
+	}
+	if installDir == "" {
+		return fmt.Errorf("installation directory is required")
+	}
+	installed, err := os.OpenRoot(installDir)
+	if err != nil {
+		return fmt.Errorf("open installation: %w", err)
+	}
+	defer installed.Close()
 
 	plan, err := planPathTransitions(installed, manifest.Files, false)
 	if err != nil {
-		return "", err
+		return err
 	}
 	directories := make([]BackupIntegrityDirectory, 0, len(plan.dirs))
 	for _, name := range plan.dirs {
 		info, err := installed.Lstat(name)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if !info.IsDir() {
-			return "", fmt.Errorf("transition directory changed: %q", name)
+			return fmt.Errorf("transition directory changed: %q", name)
 		}
 		directories = append(directories, BackupIntegrityDirectory{Path: filepath.ToSlash(name), Mode: uint32(info.Mode().Perm()), Owner: readOwnership(info)})
 	}
@@ -105,7 +145,7 @@ func CreateBackupAt(
 				file.Path,
 				&mode, &owner,
 			); err != nil {
-				return "", fmt.Errorf(
+				return fmt.Errorf(
 					"back up %q: %w",
 					file.Path,
 					err,
@@ -115,7 +155,7 @@ func CreateBackupAt(
 			owners[file.Path] = owner
 
 		default:
-			return "", fmt.Errorf(
+			return fmt.Errorf(
 				"unsupported backup status %q",
 				file.Status,
 			)
@@ -131,19 +171,87 @@ func CreateBackupAt(
 		manifest,
 		manifestPath,
 	); err != nil {
-		return "", fmt.Errorf("save backup manifest: %w", err)
+		return fmt.Errorf("save backup manifest: %w", err)
 	}
-
-	if err := makeBackupIntegrityIndexWithOwners(backupDir, manifest, modes, owners, directories); err != nil {
-		return "", fmt.Errorf("write backup integrity index: %w", err)
+	var created []string
+	if extended {
+		created, err = findCreatedDirectories(installed, manifest.Files)
+		if err != nil {
+			return err
+		}
+	}
+	var indexErr error
+	if extended {
+		indexErr = makeBackupIntegrityIndexWithOwners(backupDir, manifest, modes, owners, directories, created)
+	} else {
+		indexErr = makeBackupIntegrityIndexWithOwners(backupDir, manifest, modes, owners, directories)
+	}
+	if indexErr != nil {
+		return fmt.Errorf("write backup integrity index: %w", indexErr)
 	}
 	if err := VerifyBackupIntegrity(backupDir); err != nil {
-		return "", fmt.Errorf("verify new backup integrity: %w", err)
+		return fmt.Errorf("verify new backup integrity: %w", err)
 	}
+	return syncDirectoryPath(backupDir)
+}
 
-	complete = true
+func syncDirectoryPath(path string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
+}
 
-	return backupDir, nil
+func findCreatedDirectories(root *os.Root, files []PatchFile) ([]string, error) {
+	created := map[string]bool{}
+	for _, file := range files {
+		if file.Status == "D" {
+			continue
+		}
+		parts := strings.Split(file.Path, "/")
+		missing := false
+		for i := 1; i < len(parts); i++ {
+			parent := strings.Join(parts[:i], "/")
+			if missing {
+				created[parent] = true
+				continue
+			}
+			info, err := root.Lstat(filepath.FromSlash(parent))
+			if err == nil {
+				if info.IsDir() {
+					continue
+				}
+				if !info.Mode().IsRegular() {
+					return nil, fmt.Errorf("unsupported target parent %q", parent)
+				}
+				missing = true
+				created[parent] = true
+				continue
+			}
+			if !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR) {
+				return nil, fmt.Errorf("inspect target parent %q: %w", parent, err)
+			}
+			// ENOTDIR means an approved source file is becoming a target
+			// directory; the transition planner validated that relationship.
+			missing = true
+			created[parent] = true
+		}
+	}
+	result := make([]string, 0, len(created))
+	for name := range created {
+		result = append(result, name)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if len(result[i]) == len(result[j]) {
+			return result[i] < result[j]
+		}
+		return len(result[i]) > len(result[j])
+	})
+	return result, nil
 }
 
 // =============== copyBackupFile copies one existing regular file ===================

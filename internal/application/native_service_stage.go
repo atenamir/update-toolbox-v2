@@ -8,19 +8,28 @@ import (
 	"path/filepath"
 
 	"github.com/atenamir/update-toolbox-v2/internal/dbbackup"
+	"github.com/atenamir/update-toolbox-v2/internal/patch"
 	"github.com/atenamir/update-toolbox-v2/internal/servicebackup"
 	"github.com/atenamir/update-toolbox-v2/internal/workflow"
 )
 
-// Native SQL/storage snapshots run inside the same locked update lifecycle.
-// The remaining file-tree replacement and service fencing are still staging
-// adapters; this is not a production deployment adapter.
-func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, plan workflow.Plan) error {
+// Native SQL/storage snapshots and production code recovery run inside the
+// same locked lifecycle. Deployment-specific service fences and storage
+// installation remain explicit trusted command adapters.
+func (r *stagingRunner) runConfiguredStage(ctx context.Context, name string, plan workflow.Plan) (resultErr error) {
+	component := plan.Component
+	if r.production && name == component+".rollback" && r.componentChanged(component) {
+		defer func() {
+			resultErr = errors.Join(resultErr, patch.RecoverPatchInPlaceWithPolicy(r.installationRoots[component], r.codeBackupPath(component), r.protectedPaths[component]))
+		}()
+		if component != "baadbaan" && component != "technical" {
+			return nil
+		}
+	}
 	if r.nativeConfig == nil || (plan.Component != "baadbaan" && plan.Component != "technical") {
 		return workflow.Run(ctx, plan, nil)
 	}
 	cfg := *r.nativeConfig
-	component := plan.Component
 	service, ok := cfg.Services[component]
 	if !ok || r.operationID == "" {
 		return errors.New("operation-bound native inventory required")

@@ -203,6 +203,7 @@ func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 		archives: map[string]componentArchiveIdentity{}, versionFiles: map[string]string{},
 		installationRoots: cfg.InstallationRoots, strictDeployment: cfg.RequireDeploymentChecks,
 		migrationApprovals: map[string]runtimeconfig.MigrationApproval{},
+		production:         cfg.ProductionExecution,
 	}
 	if cfg.NativeBackupsEnabled() {
 		runner.nativeConfig = &cfg
@@ -235,6 +236,9 @@ func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 		versionPath := cfg.VersionFiles[component]
 		if versionPath == "" {
 			return zero, fmt.Errorf("affected component %q requires configured version file", component)
+		}
+		if cfg.ProductionExecution && versionPath != filepath.Join(cfg.InstallationRoots[component], "version.txt") {
+			return zero, fmt.Errorf("production component %q requires version.txt inside its approved installation root", component)
 		}
 		runner.versionFiles[component] = versionPath
 		archivePath := ""
@@ -395,6 +399,7 @@ type stagingRunner struct {
 	archives                   map[string]componentArchiveIdentity
 	installationRoots          map[string]string
 	strictDeployment           bool
+	production                 bool
 	migrationApprovals         map[string]runtimeconfig.MigrationApproval
 }
 
@@ -512,6 +517,19 @@ func (r *stagingRunner) RunStep(ctx context.Context, step orchestrator.Step) err
 		}
 	}
 	if step.Command == component+".snapshot-backup" {
+		if r.production && r.componentChanged(component) {
+			identity, ok := r.archives[component]
+			if !ok {
+				return errors.New("production component archive unavailable for code backup")
+			}
+			manifest, err := patch.ReadVerifiedPatchManifestContext(ctx, identity.path)
+			if err != nil {
+				return err
+			}
+			if _, err := patch.CreateDurableBackupAt(manifest, r.installationRoots[component], r.codeBackupPath(component)); err != nil {
+				return fmt.Errorf("create operation-bound code backup for %q: %w", component, err)
+			}
+		}
 		r.backedUp = append(r.backedUp, component)
 	}
 	if step.Action == orchestrator.ActionVerify {
@@ -566,7 +584,28 @@ func (r *stagingRunner) run(ctx context.Context, name string) (resultErr error) 
 	if !ok {
 		return fmt.Errorf("unconfigured stage %q", name)
 	}
+	if r.production {
+		component := plan.Component
+		switch name {
+		case component + ".git-backup":
+			return patch.VerifyBackupIntegrity(r.codeBackupPath(component))
+		case component + ".files-apply":
+			identity, ok := r.archives[component]
+			if !ok {
+				return errors.New("production component archive unavailable")
+			}
+			return patch.ApplyPatchInPlaceWithBackup(ctx, identity.path, r.installationRoots[component], r.codeBackupPath(component), r.protectedPaths[component])
+		}
+	}
 	return r.runConfiguredStage(ctx, name, plan)
+}
+
+func (r *stagingRunner) codeBackupPath(component string) string {
+	return filepath.Join(r.workspace, component, "code-backup")
+}
+
+func (r *stagingRunner) componentChanged(component string) bool {
+	return r.sources[component] != "" && r.targets[component] != "" && r.sources[component] != r.targets[component]
 }
 
 // Recovery is compensating execution, not a new update or a downgrade request.

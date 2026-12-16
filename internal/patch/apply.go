@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -271,6 +272,16 @@ func applyArchiveFiles(
 	if err := plan.remove(root); err != nil {
 		return err
 	}
+	synced := map[string]bool{}
+	for _, name := range append(append([]string{}, plan.files...), plan.dirs...) {
+		parent := filepath.Dir(name)
+		if !synced[parent] {
+			if err := syncRootAncestors(root, parent); err != nil {
+				return err
+			}
+			synced[parent] = true
+		}
+	}
 	tr := stream.tar
 	written := make(map[string]bool)
 
@@ -328,58 +339,8 @@ func applyArchiveFiles(
 			return err
 		}
 
-		flags := os.O_WRONLY | os.O_TRUNC
-
-		if status == "A" {
-			if err := root.MkdirAll(
-				filepath.Dir(relativePath),
-				0755,
-			); err != nil {
-				return err
-			}
-
-			flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
-		}
-
-		target, err := root.OpenFile(
-			relativePath,
-			flags,
-			0644,
-		)
-		if err != nil {
-			return fmt.Errorf(
-				"open destination %q: %w",
-				patchPath,
-				err,
-			)
-		}
-
-		hasher := sha256.New()
-		_, copyErr := io.CopyN(io.MultiWriter(target, hasher), tr, header.Size)
-		if copyErr == nil && (hex.EncodeToString(hasher.Sum(nil)) != entry.SHA256 || header.Mode != int64(targetPatchMode(entry))) {
-			copyErr = fmt.Errorf("applied bytes or mode differ from verified archive: %q", patchPath)
-		}
-		if copyErr == nil {
-			copyErr = target.Chmod(os.FileMode(header.Mode))
-		}
-		if copyErr == nil {
-			copyErr = target.Sync()
-		}
-		closeErr := target.Close()
-
-		if copyErr != nil {
-			return fmt.Errorf(
-				"write %q: %w",
-				patchPath,
-				copyErr,
-			)
-		}
-		if closeErr != nil {
-			return fmt.Errorf(
-				"close %q: %w",
-				patchPath,
-				closeErr,
-			)
+		if err := writeArchiveEntryAtomic(root, tr, header, entry, relativePath); err != nil {
+			return fmt.Errorf("write %q: %w", patchPath, err)
 		}
 
 		written[patchPath] = true
@@ -395,6 +356,60 @@ func applyArchiveFiles(
 	}
 
 	return nil
+}
+
+func writeArchiveEntryAtomic(root *os.Root, tr io.Reader, header *tar.Header, entry PatchFile, relativePath string) error {
+	parent := filepath.Dir(relativePath)
+	if err := root.MkdirAll(parent, 0755); err != nil {
+		return err
+	}
+	var owner *fileOwnership
+	if entry.Status == "M" {
+		info, err := root.Lstat(relativePath)
+		if err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("modified destination changed before publish")
+		}
+		owner = readOwnership(info)
+	}
+	tempName, target, err := createRootTemp(root, parent)
+	if err != nil {
+		return err
+	}
+	removeTemp := true
+	defer func() {
+		if removeTemp {
+			_ = root.Remove(tempName)
+		}
+	}()
+	hasher := sha256.New()
+	_, copyErr := io.CopyN(io.MultiWriter(target, hasher), tr, header.Size)
+	if copyErr == nil && (hex.EncodeToString(hasher.Sum(nil)) != entry.SHA256 || header.Mode != int64(targetPatchMode(entry))) {
+		copyErr = fmt.Errorf("applied bytes or mode differ from verified archive")
+	}
+	if copyErr == nil {
+		copyErr = applyOwnership(target, owner)
+	}
+	if copyErr == nil {
+		copyErr = target.Chmod(os.FileMode(header.Mode))
+	}
+	if copyErr == nil {
+		copyErr = target.Sync()
+	}
+	if err := errors.Join(copyErr, target.Close()); err != nil {
+		return err
+	}
+	if entry.Status == "A" {
+		if err := root.Link(tempName, relativePath); err != nil {
+			return err
+		}
+		if err := root.Remove(tempName); err != nil {
+			return err
+		}
+	} else if err := root.Rename(tempName, relativePath); err != nil {
+		return err
+	}
+	removeTemp = false
+	return syncRootAncestors(root, parent)
 }
 
 // Git's mode tracks the owner executable bit; customer permission and

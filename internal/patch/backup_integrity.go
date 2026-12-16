@@ -19,6 +19,7 @@ type BackupIntegrityIndex struct {
 	ManifestSHA256 string                     `json:"manifest_sha256"`
 	Files          []BackupIntegrityFile      `json:"files"`
 	Directories    []BackupIntegrityDirectory `json:"directories,omitempty"`
+	CreatedDirs    []string                   `json:"created_directories,omitempty"`
 }
 type BackupIntegrityDirectory struct {
 	Path  string         `json:"path"`
@@ -77,7 +78,7 @@ func makeBackupIntegrityIndex(dir string, manifest PatchManifest, originalModes 
 	return makeBackupIntegrityIndexWithOwners(dir, manifest, modes, nil, nil)
 }
 
-func makeBackupIntegrityIndexWithOwners(dir string, manifest PatchManifest, modes map[string]uint32, owners map[string]*fileOwnership, directories []BackupIntegrityDirectory) error {
+func makeBackupIntegrityIndexWithOwners(dir string, manifest PatchManifest, modes map[string]uint32, owners map[string]*fileOwnership, directories []BackupIntegrityDirectory, created ...[]string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -88,6 +89,10 @@ func makeBackupIntegrityIndexWithOwners(dir string, manifest PatchManifest, mode
 		return fmt.Errorf("hash backup manifest: %w", err)
 	}
 	index := BackupIntegrityIndex{FormatVersion: 1, ManifestSHA256: digest, Files: make([]BackupIntegrityFile, 0), Directories: directories}
+	if len(created) > 0 {
+		index.FormatVersion = 2
+		index.CreatedDirs = created[0]
+	}
 	for _, item := range manifest.Files {
 		if item.Status != "M" && item.Status != "D" {
 			continue
@@ -189,6 +194,10 @@ func readVerifiedBackupEntries(dir string, entries map[string]BackupIntegrityFil
 }
 
 func readVerifiedBackupMetadata(dir string, entries map[string]BackupIntegrityFile, directories *[]BackupIntegrityDirectory, originalModes ...map[string]uint32) (PatchManifest, error) {
+	return readVerifiedBackupMetadataExtended(dir, entries, directories, nil, originalModes...)
+}
+
+func readVerifiedBackupMetadataExtended(dir string, entries map[string]BackupIntegrityFile, directories *[]BackupIntegrityDirectory, createdDirs *[]string, originalModes ...map[string]uint32) (PatchManifest, error) {
 	var empty PatchManifest
 	if dir == "" || !filepath.IsAbs(dir) {
 		return empty, fmt.Errorf("backup directory must be absolute")
@@ -213,8 +222,11 @@ func readVerifiedBackupMetadata(dir string, entries map[string]BackupIntegrityFi
 	if err := json.Unmarshal(indexData, &index); err != nil {
 		return empty, fmt.Errorf("decode backup index: %w", err)
 	}
-	if index.FormatVersion != 1 {
+	if index.FormatVersion != 1 && index.FormatVersion != 2 {
 		return empty, fmt.Errorf("unsupported backup integrity format %d", index.FormatVersion)
+	}
+	if index.FormatVersion == 1 && len(index.CreatedDirs) != 0 {
+		return empty, fmt.Errorf("legacy backup contains created directory metadata")
 	}
 	manifestData, err := readBackupRegularFile(root, "manifest.json", maxManifestSize)
 	if err != nil {
@@ -289,7 +301,36 @@ func readVerifiedBackupMetadata(dir string, entries map[string]BackupIntegrityFi
 	if directories != nil {
 		*directories = index.Directories
 	}
+	if err := validateCreatedDirectoryMetadata(manifest, index.CreatedDirs); err != nil {
+		return empty, err
+	}
+	if createdDirs != nil {
+		*createdDirs = append((*createdDirs)[:0], index.CreatedDirs...)
+	}
 	return manifest, nil
+}
+
+func validateCreatedDirectoryMetadata(manifest PatchManifest, directories []string) error {
+	if len(directories) > maxBackupSnapshotFiles {
+		return fmt.Errorf("too many created directories")
+	}
+	allowed := map[string]bool{}
+	for _, file := range manifest.Files {
+		if file.Status == "D" {
+			continue
+		}
+		for parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(file.Path))); parent != "."; parent = filepath.ToSlash(filepath.Dir(filepath.FromSlash(parent))) {
+			allowed[parent] = true
+		}
+	}
+	seen := map[string]bool{}
+	for _, directory := range directories {
+		if !validPatchPath(directory) || !allowed[directory] || seen[directory] {
+			return fmt.Errorf("invalid created directory metadata: %q", directory)
+		}
+		seen[directory] = true
+	}
+	return nil
 }
 
 func validateTransitionDirectoryMetadata(manifest PatchManifest, directories []BackupIntegrityDirectory) error {

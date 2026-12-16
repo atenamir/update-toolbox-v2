@@ -32,6 +32,9 @@ type recoveryPlan struct {
 	Commands           map[string]workflow.Plan                   `json:"commands"`
 	NativeBackupDir    string                                     `json:"native_backup_dir,omitempty"`
 	NativeServices     map[string]runtimeconfig.ServiceInventory  `json:"native_services,omitempty"`
+	Production         bool                                       `json:"production,omitempty"`
+	InstallationRoots  map[string]string                          `json:"installation_roots,omitempty"`
+	ProtectedPaths     map[string][]string                        `json:"protected_paths,omitempty"`
 }
 
 // Write an atomic, durable private record before any service is mutated.
@@ -59,8 +62,10 @@ func writeRecoveryFile(dir, name string, data []byte) error {
 }
 
 func (r *stagingRunner) saveRecoveryPlan(id string) error {
-	p := recoveryPlan{OperationID: id, StrictDeployment: r.strictDeployment, MigrationApprovals: r.migrationApprovals, Versions: r.operationVersions(),
-		Sources: r.sources, Targets: r.targets, Commands: map[string]workflow.Plan{}}
+	p := recoveryPlan{OperationID: id, StrictDeployment: r.strictDeployment, Production: r.production,
+		MigrationApprovals: r.migrationApprovals, Versions: r.operationVersions(), Sources: r.sources,
+		Targets: r.targets, Commands: map[string]workflow.Plan{}, InstallationRoots: r.installationRoots,
+		ProtectedPaths: r.protectedPaths}
 	if r.nativeConfig != nil {
 		p.NativeBackupDir = r.nativeConfig.DurableBackupDir
 		p.NativeServices = map[string]runtimeconfig.ServiceInventory{}
@@ -213,7 +218,9 @@ func RecoverOperation(ctx context.Context, cfg runtimeconfig.Config, id string) 
 	log.id = id
 	log.event("WARN", "Offline recovery requested")
 	r := stagingRunner{log: log, workspace: workspace, request: PreflightRequest{VersionFiles: p.Versions},
-		sources: p.Sources, commands: p.Commands, operationID: id, strictDeployment: p.StrictDeployment, migrationApprovals: p.MigrationApprovals}
+		sources: p.Sources, targets: p.Targets, commands: p.Commands, operationID: id, strictDeployment: p.StrictDeployment,
+		production: p.Production, migrationApprovals: p.MigrationApprovals, installationRoots: p.InstallationRoots,
+		protectedPaths: p.ProtectedPaths}
 	for component, approval := range p.MigrationApprovals {
 		if !reflect.DeepEqual(approval, cfg.MigrationApprovals[component]) {
 			return errors.New("migration approval changed since operation")
@@ -221,6 +228,12 @@ func RecoverOperation(ctx context.Context, cfg runtimeconfig.Config, id string) 
 	}
 	if p.StrictDeployment != cfg.RequireDeploymentChecks {
 		return errors.New("deployment acceptance mode changed since operation")
+	}
+	if p.Production != cfg.ProductionExecution {
+		return errors.New("execution mode changed since operation")
+	}
+	if p.Production && (!reflect.DeepEqual(p.InstallationRoots, cfg.InstallationRoots) || !equalProtectedPaths(p.ProtectedPaths, cfg.ProtectedPaths)) {
+		return errors.New("production filesystem inventory changed since operation")
 	}
 	if (p.NativeBackupDir != "") != cfg.NativeBackupsEnabled() {
 		return errors.New("native backup mode changed since operation")
@@ -266,6 +279,19 @@ func RecoverOperation(ctx context.Context, cfg runtimeconfig.Config, id string) 
 	// The journal remains unresolved until independently inspected. Never
 	// represent a failed update as successful merely because compensation ran.
 	return r.RecoverFailure(ctx)
+}
+
+func equalProtectedPaths(left, right map[string][]string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for component, paths := range left {
+		other, ok := right[component]
+		if !ok || !reflect.DeepEqual(paths, other) {
+			return false
+		}
+	}
+	return true
 }
 
 func findRecoveryWorkspace(stateDir, id string) (p recoveryPlan, workspace string, resultErr error) {
