@@ -13,7 +13,7 @@ import (
 )
 
 func TestProductionPatchApplyAndRecoveryRoundTrip(t *testing.T) {
-	install := t.TempDir()
+	install := persistentPatchTestDir(t, ".production-install-")
 	versionPath := filepath.Join(install, "version.txt")
 	filePath := filepath.Join(install, "New.php")
 	if err := os.WriteFile(versionPath, []byte("v1.0.0\n"), 0640); err != nil {
@@ -35,7 +35,7 @@ func TestProductionPatchApplyAndRecoveryRoundTrip(t *testing.T) {
 	}
 	archive := filepath.Join(t.TempDir(), "component.tar.gz")
 	writeApplyTestArchive(t, archive, manifest, []byte("new"))
-	backupParent := t.TempDir()
+	backupParent := persistentPatchTestDir(t, ".production-backup-")
 	backup := filepath.Join(backupParent, "operation-code-backup")
 	if _, err := CreateDurableBackupAt(manifest, install, backup); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestProductionPatchApplyAndRecoveryRoundTrip(t *testing.T) {
 }
 
 func TestProductionRecoveryHandlesInterruptedApply(t *testing.T) {
-	install := t.TempDir()
+	install := persistentPatchTestDir(t, ".production-install-")
 	if err := os.WriteFile(filepath.Join(install, "version.txt"), []byte("v1.0.0\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestProductionRecoveryHandlesInterruptedApply(t *testing.T) {
 		Path: "New.php", Status: "M", SHA256: CalculateSHA256([]byte("new")), Mode: 0644,
 		SourceSHA256: CalculateSHA256([]byte("old")), SourceMode: 0644,
 	}}}
-	backup := filepath.Join(t.TempDir(), "operation-code-backup")
+	backup := filepath.Join(persistentPatchTestDir(t, ".production-backup-"), "operation-code-backup")
 	if _, err := CreateDurableBackupAt(manifest, install, backup); err != nil {
 		t.Fatal(err)
 	}
@@ -92,4 +92,22 @@ func TestProductionRecoveryHandlesInterruptedApply(t *testing.T) {
 	if err := RecoverPatchInPlaceWithPolicy(install, backup, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Production backups intentionally reject volatile /tmp paths. Build the
+// fixture under the checked-out workspace so the test exercises the same
+// persistent-path contract as a real installation.
+func persistentPatchTestDir(t *testing.T, pattern string) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(".", pattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(abs) })
+	return abs
 }

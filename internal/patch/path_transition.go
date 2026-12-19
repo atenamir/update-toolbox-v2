@@ -1,6 +1,7 @@
 package patch
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -129,6 +130,43 @@ func (p pathTransitionPlan) remove(root *os.Root) error {
 		if err := root.Remove(path); err != nil {
 			return fmt.Errorf("remove empty transition directory %q: %w", path, err)
 		}
+	}
+	return nil
+}
+
+// syncRemovedPathParents makes transition deletions durable without assuming
+// that every removed path's original parent still exists. Directory-to-file
+// transitions can remove the whole parent chain, so sync the nearest retained
+// directory and all of its ancestors instead.
+func syncRemovedPathParents(root *os.Root, paths []string) error {
+	synced := map[string]bool{}
+	for _, name := range paths {
+		parent := filepath.Dir(name)
+		for {
+			info, err := root.Lstat(parent)
+			if err == nil {
+				if !info.IsDir() {
+					return fmt.Errorf("transition parent is not a directory: %q", parent)
+				}
+				break
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("inspect transition parent %q: %w", parent, err)
+			}
+			next := filepath.Dir(parent)
+			if next == parent {
+				parent = "."
+				break
+			}
+			parent = next
+		}
+		if synced[parent] {
+			continue
+		}
+		if err := syncRootAncestors(root, parent); err != nil {
+			return err
+		}
+		synced[parent] = true
 	}
 	return nil
 }

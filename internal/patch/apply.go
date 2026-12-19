@@ -272,15 +272,8 @@ func applyArchiveFiles(
 	if err := plan.remove(root); err != nil {
 		return err
 	}
-	synced := map[string]bool{}
-	for _, name := range append(append([]string{}, plan.files...), plan.dirs...) {
-		parent := filepath.Dir(name)
-		if !synced[parent] {
-			if err := syncRootAncestors(root, parent); err != nil {
-				return err
-			}
-			synced[parent] = true
-		}
+	if err := syncRemovedPathParents(root, append(append([]string{}, plan.files...), plan.dirs...)); err != nil {
+		return err
 	}
 	tr := stream.tar
 	written := make(map[string]bool)

@@ -30,7 +30,9 @@ type StagingUpdateResult struct {
 // explicitly validated production configuration.
 func (s Service) RunStagingUpdate(ctx context.Context, cfg runtimeconfig.Config, bundlePath string) (out StagingUpdateResult, resultErr error) {
 	if !cfg.StagingExecution || cfg.ProductionExecution {
-		return StagingUpdateResult{}, errors.New("staging execution requires explicit staging mode")
+		err := errors.New("staging execution requires explicit staging mode")
+		s.logInitializationFailure(cfg, err)
+		return StagingUpdateResult{}, err
 	}
 	return s.runUpdate(ctx, cfg, bundlePath)
 }
@@ -44,19 +46,10 @@ func (s Service) RunUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 
 func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundlePath string) (out StagingUpdateResult, resultErr error) {
 	var zero StagingUpdateResult
-	// Early validation cannot trust an invalid log path; fall back to a
-	// timestamped stderr record. Valid configurations use the regular log.
 	var log *updateLog
 	defer func() {
 		if resultErr != nil && log == nil {
-			if cfg.Validate() == nil && runtime.GOOS == "linux" && cfg.StateDir != "" {
-				log, _ = openUpdateLog(cfg, s.Log)
-			}
-			if log == nil {
-				log = &updateLog{display: s.Log}
-			}
-			log.event("ERROR", safeUpdateReason(resultErr, "Update initialization"))
-			log.event("ERROR", "Update process failed before execution")
+			s.logInitializationFailure(cfg, resultErr)
 		}
 	}()
 	if ctx == nil || runtime.GOOS != "linux" || !cfg.ExecutionEnabled() {
@@ -387,6 +380,21 @@ func (s Service) runUpdate(ctx context.Context, cfg runtimeconfig.Config, bundle
 		return StagingUpdateResult{Result: result}, err
 	}
 	return StagingUpdateResult{Result: result, Workspace: dir}, err
+}
+
+// logInitializationFailure records admission failures that happen before the
+// regular operation log is opened. Invalid paths are never trusted; stderr is
+// the safe fallback for malformed or non-Linux configurations.
+func (s Service) logInitializationFailure(cfg runtimeconfig.Config, err error) {
+	var log *updateLog
+	if cfg.Validate() == nil && runtime.GOOS == "linux" && cfg.StateDir != "" {
+		log, _ = openUpdateLog(cfg, s.Log)
+	}
+	if log == nil {
+		log = &updateLog{display: s.Log}
+	}
+	log.event("ERROR", safeUpdateReason(err, "Update initialization"))
+	log.event("ERROR", "Update process failed before execution")
 }
 
 type componentArchiveIdentity struct {
